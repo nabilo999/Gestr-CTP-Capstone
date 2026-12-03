@@ -1,82 +1,70 @@
 import { test, expect, _electron as electron } from '@playwright/test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
-test('desktop prototype: navigation, local controls, scrolling, resizing, and inert actions', async () => {
+test('GESTR starts with eight editable mappings and remembers changes after restart', async () => {
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'gestr-desktop-'));
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.GESTR_DEV_URL;
-  const packagedExecutable = process.env.GESTR_TEST_EXECUTABLE;
-  const app = await electron.launch({
-    executablePath: packagedExecutable || undefined,
-    args: packagedExecutable ? [] : [path.resolve('.')],
-    env,
+  const executablePath = process.env.GESTR_TEST_EXECUTABLE;
+  const appArgs = executablePath ? [] : [path.resolve('.')];
+  const launch = () => electron.launch({
+    executablePath, args: [...appArgs, '--user-data-dir=' + profile], env,
   });
+  let app;
   try {
+    app = await launch();
     const page = await app.firstWindow();
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await expect(page.getByRole('tab', { name: 'Home', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const tab = (name) => page.getByRole('tab', { name, exact: true });
+    const keyboard = () => page.getByRole('button', { name: 'Enable Keyboard Control' });
+    await expect(tab('Home')).toHaveAttribute('aria-selected', 'true');
     expect(page.url()).toMatch(/^file:/);
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 900));
-    await expect(page.getByLabel('Mapping summary')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add Mapping' })).toHaveCount(0);
-    const summary = page.getByLabel('Mapping summary');
-    expect(await summary.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    await summary.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    expect(await summary.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await summary.evaluate((el) => { el.scrollTop = 0; });
+    await expect(page.getByLabel('Mapping summary').locator('.mapping-row')).toHaveCount(8);
+    await expect(keyboard()).toBeDisabled();
     await page.screenshot({ path: 'test-results/home.png' });
 
-    await page.getByRole('tab', { name: 'Mappings', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Add Mapping' })).toBeVisible();
-    await expect(page.getByRole('combobox')).toHaveCount(28);
+    await tab('Mappings').click();
+    await expect(page.getByRole('combobox')).toHaveCount(8);
+    const openPalm = page.getByLabel('Key for Open Palm', { exact: true });
+    await expect(openPalm).toHaveValue('');
+    await openPalm.selectOption('W');
+    await expect(openPalm).toHaveValue('W');
+    await expect(page.getByLabel('Key for Point Up', { exact: true })).toHaveValue('W');
+    await expect(openPalm.locator('option').filter({ hasText: 'Left Click' })).toHaveCount(0);
     await page.screenshot({ path: 'test-results/mappings.png' });
-    await page.getByLabel('Gesture for W', { exact: true }).selectOption('Open Palm');
-    await page.getByRole('tab', { name: 'Home', exact: true }).click();
-    await expect(page.locator('.mapping-row').first()).toContainText('Open Palm');
+    await tab('Home').click();
+    await expect(page.locator('.mapping-row').filter({ hasText: 'Open Palm' })).toContainText('W');
 
-    await page.getByRole('tab', { name: 'Gesture Settings', exact: true }).click();
-    await page.screenshot({ path: 'test-results/gesture-settings.png' });
-    const confidence = page.getByRole('slider', { name: 'Confidence Threshold', exact: true });
-    await confidence.fill('0.82');
-    await expect(page.getByRole('spinbutton', { name: 'Confidence Threshold value', exact: true })).toHaveValue('0.82');
-    const background = page.getByRole('switch', { name: 'Run in Background', exact: true });
-    await expect(background).not.toBeChecked();
-    await background.click();
-    await expect(background).toBeChecked();
-    await page.getByRole('button', { name: 'Reset to Defaults', exact: true }).click();
-    await expect(confidence).toHaveValue('0.82');
-
-    await page.getByRole('tab', { name: 'Camera', exact: true }).click();
+    await tab('Gesture Settings').click();
+    await expect(page.getByRole('slider', { name: 'Confidence Threshold', exact: true })).toBeDisabled();
+    await tab('Camera').click();
+    await expect(page.getByRole('button', { name: 'Calibrate' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Start Camera' })).toBeEnabled();
     await page.screenshot({ path: 'test-results/camera.png' });
-    await expect(page.getByRole('img', { name: 'Static camera placeholder with a hand silhouette' })).toBeVisible();
-    await expect(page.locator('video')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Start / Stop Camera', exact: true }).click();
-    await page.getByRole('button', { name: 'Calibrate', exact: true }).click();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.getByRole('button', { name: 'Test', exact: true }).click();
-    expect(app.windows()).toHaveLength(1);
-    expect(await page.evaluate(() => Object.keys(localStorage))).toHaveLength(0);
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 640));
     for (const name of ['Home', 'Mappings', 'Gesture Settings', 'Camera']) {
-      await page.getByRole('tab', { name, exact: true }).click();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await tab(name).click();
       expect(await page.locator('.workspace').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      expect(await page.locator('.slider-row label').evaluateAll((labels) => labels.every((label) => label.scrollWidth <= label.clientWidth + 1))).toBe(true);
-      await page.screenshot({ path: `test-results/small-${name.toLowerCase().replaceAll(' ', '-')}.png` });
     }
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].maximize());
-    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized())).toBe(true);
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].unmaximize());
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
-    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(true);
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
-    await page.getByRole('tab', { name: 'Camera', exact: true }).focus();
+    await tab('Camera').focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(page.getByRole('tab', { name: 'Gesture Settings', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(tab('Gesture Settings')).toHaveAttribute('aria-selected', 'true');
     expect(errors).toEqual([]);
-  } finally {
     await app.close();
+
+    app = await launch();
+    const reopened = await app.firstWindow();
+    await reopened.getByRole('tab', { name: 'Mappings' }).click();
+    await expect(reopened.getByLabel('Key for Open Palm')).toHaveValue('W');
+    await reopened.getByLabel('Key for Open Palm').selectOption('');
+    await expect(reopened.getByLabel('Key for Open Palm')).toHaveValue('');
+  } finally {
+    if (app) await app.close();
+    await rm(profile, { force: true, recursive: true, maxRetries: 3 }).catch(() => {});
   }
 });

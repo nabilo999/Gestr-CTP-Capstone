@@ -20,56 +20,44 @@ No photos are saved and no gesture classifier runs during collection.
 
 See [data/README.md](data/README.md) for team collection instructions and the CSV
 format. Suliman's earlier demo, dataset, and classifier are preserved under
-[deprecated/](deprecated/README.md). The Electron UI described below is a separate
-prototype and has not yet been connected to this collector.
+[Gesture_Training/old-gesture-demo/](Gesture_Training/old-gesture-demo/). The Electron UI described below is a separate
+app that runs the trained model for live recognition.
 
-## Desktop UI Prototype
+## Windows desktop app
 
-The current implementation is a **Windows desktop UI prototype** built with Electron and React. It includes Home, Mappings, Gesture Settings, and Camera, styled after the four supplied design references.
+Extract the GESTR Windows x64 ZIP and open **GESTR.exe**. Keep the files together
+in the extracted folder. The ZIP includes the camera runtime and the trained
+model. It can run offline and needs no separate installation of Python or Node.
 
-### Quick start(Windows)
+1. Open **Mappings** to assign keys to any of the eight gestures. Changes save
+   automatically. For example, set **Open Palm** to **W**.
+2. Open **Camera** and click **Start Camera**. Check the preview and the
+   recognized gesture.
+3. Click **Enable Keyboard Control** and focus your game. Hold the pose to hold
+   the mapped key. Taking your hand out of view releases the key.
+4. Use **Ctrl+Shift+F12** to pause from any window, or **Stop Camera** in GESTR
+   to turn off the webcam. Leave the game and GESTR at the same Windows privilege level.
 
-Install Node.js 22.12 or newer, then open a terminal in your existing project folder and run:
+### Run or build from source
+
+Use Windows x64 with Node.js 22.12 or newer and Python 3.12. Run these commands from the repository root.
 
 ```powershell
-git pull
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
 npm ci
 npm start
 ```
 
-`npm start` builds the interface and opens GESTR in its own desktop window. No browser or hosted service is needed. For development with automatic UI updates, run `npm run dev` instead.
+Use `npm run dev` for live UI updates. Use `npm run dist` to build the bundled
+runtime and ZIP under `release/`, or `npm run package` to build only the unpacked
+Windows app. The live recognizer uses the same mirrored landmark features as the
+collector and the classifier from [Gesture_Training](Gesture_Training/README.md).
 
-### build a Windows executable
-
-After completing `npm ci`, you can build your own executable instead of using `npm start`:
-
-```powershell
-npm run package
-```
-
-Open `release/win-unpacked/GESTR.exe`. Keep this executable with the other files in its folder
-
-### What works in this version
-
-- All four tabs, including keyboard navigation with the arrow keys.
-- Dropdowns, sliders, numeric fields, and switches with temporary visual state.
-- Mapping edits reflected in the Home overview.
-- Mapping list scrolling and resizable, minimizable, maximizable windows.
-
-All values reset when the app closes. Save, Test, Add Mapping, Reset to Defaults, Start / Stop Camera, and Calibrate are intentionally visual placeholders. The hand illustration, Camera Active label, and status badges are static mockup content. There is **no webcam access, recognition, input injection, calibration, configuration persistence, or backend connection**.
-
-The initial Home mouse-axis summaries use “Swipe Left / Right” and “Swipe Up / Down” as shown in the reference. Their dropdown defaults use “Swipe Right” and “Swipe Up” from the Mappings specification. Editing either gesture replaces the overview summary with the selected value.
-
-### Structure and checks
-
-- `electron/main.cjs`: desktop window and native Windows title-bar controls.
-- `src/pages/`: the four pages.
-- `src/components/`: reusable panels, controls, mappings, and static preview artwork.
-- `src/data.js`: mapping defaults and option lists.
-- `src/styles.css` and `src/theme.css`: shared layout and appearance.
-- `tests/desktop.spec.js`: Electron smoke test for navigation, controls, scrolling, resizing, and placeholder actions.
-
-Run `npm test` to build and test the actual Electron window. Screenshots are written to the ignored `test-results/` folder. Run the tests in an interactive Windows desktop session. The app icon is included in `build/`; `scripts/generate-icon.ps1` regenerates it using Windows drawing APIs.
+Run `npm test` for the desktop and recognition tests. In an interactive Windows
+session, set `GESTR_TEST_HARDWARE=1` to also exercise the webcam and native Windows
+key events. Set `GESTR_TEST_EXECUTABLE` to the full path of an extracted
+`GESTR.exe` to run those checks against the distributed app.
 
 ## Project Goals
 
@@ -121,7 +109,7 @@ The technical work is expected to include three main parts:
 
 The current collection tool uses MediaPipe for hand landmarks. The team will
 collect a documented coordinate dataset and train its gesture classifier on that
-data. The earlier prototype remains available under `deprecated/` as a reference.
+data. The earlier prototype remains available under `Gesture_Training/old-gesture-demo/` as a reference.
 
 ## Testing and Evaluation
 

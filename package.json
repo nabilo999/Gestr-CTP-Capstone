@@ -3,8 +3,10 @@
   "productName": "GESTR",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=22.12.0" },
-  "description": "GESTR desktop UI prototype",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "description": "GESTR webcam-based game controls",
   "author": "GESTR Capstone Team",
   "main": "electron/main.cjs",
   "type": "module",
@@ -12,8 +14,8 @@
     "start": "npm run build && node scripts/launch.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
-    "package": "npm run build && electron-builder --win --dir",
-    "dist": "npm run build && electron-builder --win zip",
+    "package": "npm run build && node scripts/build-runtime.mjs && electron-builder --win --x64 --dir",
+    "dist": "npm run build && node scripts/build-runtime.mjs && electron-builder --win zip --x64",
     "test": "npm run build && playwright test"
   },
   "dependencies": {
@@ -30,14 +32,27 @@
   "build": {
     "appId": "org.gestr.desktop",
     "productName": "GESTR",
-    "directories": { "output": "release" },
-    "files": ["dist/**/*", "electron/**/*", "build/icon.ico", "package.json"],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build/icon.ico",
+      "package.json"
+    ],
     "win": {
       "target": "zip",
       "icon": "build/icon.ico",
       "signExecutable": false
     },
     "artifactName": "GESTR-${version}-Windows-${arch}.${ext}",
-    "npmRebuild": false
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "release/runtime/gesture-worker",
+        "to": "gesture-runtime"
+      }
+    ]
   }
 }

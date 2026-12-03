@@ -1,0 +1,4 @@
+-r Gesture_Training/requirements.txt
+mediapipe==1.2.3
+opencv-contrib-python==5.0.0.93
+pyinstaller==6.22.3

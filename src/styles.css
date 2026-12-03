@@ -235,3 +235,34 @@ option, optgroup { color: #101833; background: #f4f8ff; }
   .camera-actions .button { font-size: 14px; gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .toggle > span { transition: none; } }
+
+.app-error { margin: 0 0 14px; padding: 10px 16px; border: 1px solid #dca89e; border-radius: 8px; background: #fff1ed; color: #76251a; }
+.mapping-help { margin: 2px 0 14px; }
+.mappings-panel .panel-body { display: flex; flex-direction: column; }
+.mappings-panel .mapping-columns { height: auto; min-height: 0; flex: 1; }
+.editable .gesture-cell { padding-left: 14px; }
+.camera-columns { grid-template-columns: minmax(0, 1.45fr) minmax(295px, 1fr); align-items: start; }
+.camera-preview-panel .panel-body { gap: 12px; }
+.live-camera-status { font-size: .85em; white-space: nowrap; color: #3d5071; }
+.live-camera-status[data-active="true"] { color: #17623e; }
+.live-preview { display: grid; place-items: center; aspect-ratio: 4 / 3; max-height: 47vh; min-height: 130px; border: 1px solid #c2d2e8; border-radius: 10px; overflow: hidden; background: #e4edf9; }
+.live-preview img { display: block; height: 100%; width: 100%; min-height: 0; object-fit: contain; background: #142033; }
+.empty-preview { display: grid; justify-items: center; gap: 7px; color: #445b7d; }
+.empty-preview svg { width: 35px; height: 35px; }
+.recognition-status { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+.recognition-status > div { background: #edf4ff; border: 1px solid #c6d7eb; border-radius: 8px; padding: 8px 12px; }
+.recognition-status dt { color: #394f72; font-size: .82em; }
+.recognition-status dd { margin: 2px 0 0; font-weight: 650; }
+.live-camera-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.live-camera-actions .button { gap: 7px; padding-inline: 10px; }
+.live-camera-actions .button svg { width: 17px; height: 17px; }
+.keyboard-help { margin: 0; font-size: .85em; color: #3d5071; }
+.keyboard-help kbd { font: inherit; font-weight: 650; }
+.disabled-settings { align-self: start; }
+.disabled-settings p { margin: 0 0 12px; }
+.disabled-settings fieldset { min-width: 0; margin: 0; padding: 8px 14px 14px; border: 1px solid #bbcee6; border-radius: 8px; }
+.disabled-settings legend { padding: 0 5px; color: #4d607d; }
+.disabled-settings .slider-row { grid-template-columns: minmax(110px, 1fr) minmax(35px, .75fr) 60px; gap: 9px; }
+.disabled-settings .number-input { width: 60px; }
+.disabled-settings :disabled, .button:disabled { cursor: default; opacity: .7; }
+.home-layout > .camera-preview-panel { overflow-y: auto; }

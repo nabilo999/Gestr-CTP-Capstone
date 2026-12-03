@@ -1,0 +1,128 @@
+"""Windows keyboard output with a short lease on every held key."""
+import ctypes
+import json
+import os
+import queue
+import sys
+import threading
+import time
+from ctypes import wintypes
+
+LEASE_SECONDS = 0.5
+VK_CODES = {key: ord(key) for key in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"}
+VK_CODES.update({
+    "Space": 0x20, "Enter": 0x0D, "Escape": 0x1B, "Tab": 0x09,
+    "Backspace": 0x08, "Shift": 0xA0, "Ctrl": 0xA2, "Alt": 0xA4,
+    "Arrow Up": 0x26, "Arrow Down": 0x28, "Arrow Left": 0x25, "Arrow Right": 0x27,
+})
+ULONG_PTR = ctypes.c_size_t
+
+
+class KeyboardInput(ctypes.Structure):
+    _fields_ = [
+        ("virtual_key", wintypes.WORD), ("scan_code", wintypes.WORD),
+        ("flags", wintypes.DWORD), ("timestamp", wintypes.DWORD), ("extra", ULONG_PTR),
+    ]
+
+
+class MouseInput(ctypes.Structure):
+    _fields_ = [
+        ("x", wintypes.LONG), ("y", wintypes.LONG), ("data", wintypes.DWORD),
+        ("flags", wintypes.DWORD), ("timestamp", wintypes.DWORD), ("extra", ULONG_PTR),
+    ]
+
+
+class HardwareInput(ctypes.Structure):
+    _fields_ = [("message", wintypes.DWORD), ("low", wintypes.WORD), ("high", wintypes.WORD)]
+
+
+class InputData(ctypes.Union):
+    _fields_ = [("keyboard", KeyboardInput), ("mouse", MouseInput), ("hardware", HardwareInput)]
+
+
+class Input(ctypes.Structure):
+    _fields_ = [("kind", wintypes.DWORD), ("data", InputData)]
+
+
+class WindowsKeyboard:
+    def __init__(self):
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        self.send = user32.SendInput
+        self.send.argtypes = (wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int)
+        self.send.restype = wintypes.UINT
+        self.map_key = user32.MapVirtualKeyW
+        self.map_key.argtypes = (wintypes.UINT, wintypes.UINT)
+        self.map_key.restype = wintypes.UINT
+
+    def set_key(self, key, down):
+        virtual_key = VK_CODES[key]
+        scan_code = self.map_key(virtual_key, 4)  # MAPVK_VK_TO_VSC_EX
+        flags = 0x0008  # KEYEVENTF_SCANCODE
+        if scan_code >> 8 == 0xE0:
+            flags |= 0x0001  # KEYEVENTF_EXTENDEDKEY
+        if not down:
+            flags |= 0x0002  # KEYEVENTF_KEYUP
+        event = Input(1, InputData(keyboard=KeyboardInput(0, scan_code & 0xFF, flags, 0, 0)))
+        if not scan_code or self.send(1, ctypes.byref(event), ctypes.sizeof(event)) != 1:
+            raise RuntimeError(f"Windows could not send {key}. Use a foreground app running with the same privileges as GESTR.")
+
+
+def read_commands(commands):
+    try:
+        pending = b""
+        while chunk := os.read(sys.stdin.fileno(), 4096):
+            lines = (pending + chunk).split(b"\n")
+            pending = lines.pop()
+            for line in lines:
+                commands.put((time.monotonic(), json.loads(line)))
+    finally:
+        commands.put((time.monotonic(), None))
+
+
+def run(emit, keyboard=None):
+    keyboard = keyboard if keyboard is not None else WindowsKeyboard()
+    commands = queue.Queue()
+    threading.Thread(target=read_commands, args=(commands,), daemon=True).start()
+    held = None
+    deadline = None
+    try:
+        emit("ready")
+        while True:
+            try:
+                wait = None if deadline is None else max(0, deadline - time.monotonic())
+                received, command = commands.get(timeout=wait)
+            except queue.Empty:
+                emit("expired")
+                return
+            if command is None:
+                return
+            if deadline is not None and time.monotonic() >= deadline:
+                emit("expired")
+                return
+
+            key = command["key"]
+            if key is not None and time.monotonic() - received >= LEASE_SECONDS:
+                emit("expired")
+                return
+            if key != held:
+                if held is not None:
+                    keyboard.set_key(held, False)
+                    held = None
+                if key is not None:
+                    keyboard.set_key(key, True)
+                    held = key
+                emit("held", key=held, sequence=command["sequence"])
+            deadline = received + LEASE_SECONDS if held is not None else None
+    finally:
+        if held is not None:
+            # A transient foreground change can block SendInput. Retry the release before exit.
+            for attempt in range(6):
+                try:
+                    keyboard.set_key(held, False)
+                    emit("held", key=None)
+                    break
+                except RuntimeError:
+                    if attempt == 5:
+                        raise
+                    time.sleep(0.05)
+        emit("released")

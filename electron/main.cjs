@@ -1,9 +1,18 @@
-const { app, BrowserWindow, Menu, session, screen } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, screen } = require('electron');
 const path = require('node:path');
+const { createRecognition } = require('./recognition.cjs');
+
+let window;
+let recognition;
+let quitting = false;
+
+function send(channel, value) {
+  if (window && !window.isDestroyed()) window.webContents.send(channel, value);
+}
 
 function createWindow() {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-  const window = new BrowserWindow({
+  window = new BrowserWindow({
     title: 'GESTR',
     width: Math.min(1440, width - 40),
     height: Math.min(900, height - 40),
@@ -14,10 +23,16 @@ function createWindow() {
     icon: path.join(__dirname, '../build/icon.ico'),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#dfe9f7', symbolColor: '#101a31', height: 43 },
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.cjs'),
+    },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.on('render-process-gone', () => recognition.stopCamera());
   window.once('ready-to-show', () => window.show());
   const devUrl = !app.isPackaged && process.env.GESTR_DEV_URL;
   if (devUrl && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(devUrl)) {
@@ -27,11 +42,51 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
-  Menu.setApplicationMenu(null);
-  // This prototype has no device access, even if a future UI change requests it.
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  session.defaultSession.setPermissionCheckHandler(() => false);
-  createWindow();
-});
-app.on('window-all-closed', () => app.quit());
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!window || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
+    // The local recognition worker owns the webcam.
+    session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    session.defaultSession.setPermissionCheckHandler(() => false);
+    recognition = createRecognition({
+      app,
+      globalShortcut,
+      publish: (state) => send('gestures:state', state),
+      preview: (jpeg) => send('gestures:preview', jpeg),
+    });
+    const handlers = {
+      'get-state': () => recognition.getState(),
+      'start-camera': () => recognition.startCamera(),
+      'stop-camera': () => recognition.stopCamera(),
+      'enable-keyboard': () => recognition.enableKeyboard(),
+      'pause-keyboard': () => recognition.pauseKeyboard(),
+      'set-mapping': (gesture, key) => recognition.setMapping(gesture, key),
+    };
+    for (const [name, handler] of Object.entries(handlers)) {
+      ipcMain.handle('gestures:' + name, (event, ...args) => {
+        if (!window || window.isDestroyed() || event.senderFrame !== window.webContents.mainFrame) {
+          throw new Error('GESTR controls are available in the main window.');
+        }
+        return handler(...args);
+      });
+    }
+    createWindow();
+  });
+
+  app.on('before-quit', (event) => {
+    if (quitting || !recognition) return;
+    event.preventDefault();
+    quitting = true;
+    // Let the input helper release its held key before Electron exits.
+    recognition.shutdown().finally(() => app.quit());
+  });
+  app.on('window-all-closed', () => app.quit());
+}

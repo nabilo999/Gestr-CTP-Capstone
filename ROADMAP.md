@@ -27,7 +27,7 @@ Pick a workstream, add your name beside it, and check off each deliverable when 
 
 ## 3. Connect the Windows app and finish the demo
 
-- [ ] Show the real camera preview and predicted gesture in Electron. Connect the existing mappings to the agreed demo actions. The collector uses open palm as neutral, so update the prototype's Open Palm → E mapping to match.
-- [ ] Wire start, pause, and stop. Release held controls on neutral, hand loss, pause, or stop.
+- [x] Show the live camera preview and predicted gesture in Electron. Give each of the eight poses an editable keyboard mapping. Open Palm starts unassigned.
+- [x] Wire start, pause, and stop. Release held keys on an unassigned pose, hand loss, pause, or stop.
 - [ ] Run a short round in the chosen game. Write down the intended action, what happened, and whether any input was missed, triggered accidentally, or felt delayed. Check that the controls release when the hand disappears.
 - [ ] Package the Windows build and prepare the demo and presentation. Show the dataset counts, the held-out test results, and one gameplay finding that explains what worked or what needs improvement.
