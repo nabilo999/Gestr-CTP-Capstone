@@ -1,0 +1,64 @@
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/desktop-packages.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows-x64
+            runner: windows-latest
+            worker: release/win-unpacked/resources/gesture-runtime/gesture-worker.exe
+          - platform: macOS-arm64
+            runner: macos-15
+            worker: release/mac-arm64/GESTR.app/Contents/Resources/gesture-runtime/gesture-worker
+          - platform: Linux-x64
+            runner: ubuntu-22.04
+            worker: release/linux-unpacked/resources/gesture-runtime/gesture-worker
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - name: Set up the gesture runtime
+        shell: bash
+        run: |
+          python -m venv .venv
+          if [[ -f .venv/Scripts/python.exe ]]; then
+            venv_python=.venv/Scripts/python.exe
+          else
+            venv_python=.venv/bin/python
+          fi
+          "$venv_python" -m pip install -r requirements-desktop.txt
+      - run: npm run dist
+      - name: Verify the bundled classifier
+        shell: bash
+        run: |
+          worker="${{ matrix.worker }}"
+          output=$("$worker" evaluate --assets "$(dirname "$worker")/assets" --samples data/gestures_test.csv)
+          echo "$output"
+          python -c 'import json, sys; result = json.loads(sys.argv[1]); assert result["type"] == "evaluation" and result["tested"] == 171 and result["correct"] == 161, result' "$output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GESTR-${{ matrix.platform }}
+          path: release/GESTR-*-${{ matrix.platform }}.zip
+          if-no-files-found: error
+          compression-level: 0

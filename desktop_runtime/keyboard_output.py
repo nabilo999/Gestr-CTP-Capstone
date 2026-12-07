@@ -1,4 +1,4 @@
-"""Windows keyboard output with a short lease on every held key."""
+"""Native keyboard output with a short lease on every held key."""
 import ctypes
 import json
 import os
@@ -67,6 +67,20 @@ class WindowsKeyboard:
             raise RuntimeError(f"Windows could not send {key}. Use a foreground app running with the same privileges as GESTR.")
 
 
+def create_keyboard():
+    if sys.platform == "win32":
+        return WindowsKeyboard()
+    if sys.platform == "darwin":
+        from platform_keyboard import MacKeyboard
+
+        return MacKeyboard()
+    if sys.platform.startswith("linux"):
+        from platform_keyboard import X11Keyboard
+
+        return X11Keyboard()
+    raise RuntimeError("Keyboard output is unavailable on this platform.")
+
+
 def read_commands(commands):
     try:
         pending = b""
@@ -80,7 +94,7 @@ def read_commands(commands):
 
 
 def run(emit, keyboard=None):
-    keyboard = keyboard if keyboard is not None else WindowsKeyboard()
+    keyboard = keyboard if keyboard is not None else create_keyboard()
     commands = queue.Queue()
     threading.Thread(target=read_commands, args=(commands,), daemon=True).start()
     held = None
@@ -115,7 +129,7 @@ def run(emit, keyboard=None):
             deadline = received + LEASE_SECONDS if held is not None else None
     finally:
         if held is not None:
-            # A transient foreground change can block SendInput. Retry the release before exit.
+            # A transient foreground change can block keyboard output. Retry the release before exit.
             for attempt in range(6):
                 try:
                     keyboard.set_key(held, False)

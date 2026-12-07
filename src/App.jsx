@@ -39,7 +39,7 @@ export default function App() {
   function run(action, ...args) {
     setError(null);
     if (!bridge) {
-      setError('Open GESTR in its Windows desktop window to use the camera and keyboard controls.');
+      setError('Open GESTR in the desktop app to use the camera and keyboard controls.');
       return;
     }
     bridge[action](...args).catch((problem) => setError(problem.message));

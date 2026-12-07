@@ -52,9 +52,10 @@ function readMappings(file) {
 function spawnWorker(app, mode, releaseKeys = []) {
   const root = app.getAppPath();
   const bundled = path.join(process.resourcesPath, 'gesture-runtime');
+  const windows = process.platform === 'win32';
   const executable = app.isPackaged
-    ? path.join(bundled, 'gesture-worker.exe')
-    : path.join(root, '.venv', 'Scripts', 'python.exe');
+    ? path.join(bundled, windows ? 'gesture-worker.exe' : 'gesture-worker')
+    : path.join(root, '.venv', ...(windows ? ['Scripts', 'python.exe'] : ['bin', 'python']));
   const args = app.isPackaged ? [mode] : [path.join(root, 'desktop_runtime', 'worker.py'), mode];
   if (mode === 'recognize') {
     args.push('--assets', app.isPackaged ? path.join(bundled, 'assets') : path.join(root, 'Gesture_Training'));
@@ -143,7 +144,7 @@ function createRecognition({ app, globalShortcut, publish, preview, launch = (mo
         if (message.type === 'error') update({ error: message.message });
       }, (error) => update({ error: String(error.message ?? error) }), (code) => {
         clearTimeout(deadline);
-        if (code !== 0) update({ error: 'Windows could not confirm release of a GESTR key.' });
+        if (code !== 0) update({ error: 'Could not confirm release of a GESTR key.' });
         recovery = null;
         update({ inputClosing: false, heldKey: null });
         resolve();

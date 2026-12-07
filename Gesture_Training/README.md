@@ -9,45 +9,21 @@ python Gesture_Training/train_model.py
 python Gesture_Training/evaluate_model.py
 ```
 
-Training fits a Random Forest with `random_state=42` on the 686 rows in
-`data/gestures_train.csv` and writes `Gesture_Training/gesture_model.joblib`.
-Pass 63 landmark coordinates in order from `lm_00_x, lm_00_y, lm_00_z`
-through `lm_20_x, lm_20_y, lm_20_z`. Use the collector's mirrored camera
-convention and MediaPipe image-space coordinates. The model learns the
-`gesture` label. The evaluation script uses participant and session IDs to
-group the results.
+Training fits a 25-tree Random Forest with seed 42 and writes the model to
+`Gesture_Training/gesture_model.joblib`. The CSV in
+[`data/gestures_combined_train.csv`](../data/gestures_combined_train.csv)
+contains 8,627 training rows, including 4,900 derived from HaGRIDv2. The
+remaining rows come from the team's training captures and their rotated and
+mirrored variants. Pinch training uses team samples. See the
+[HaGRIDv2 notice](../data/HaGRIDv2-NOTICE.md) for source and license details.
 
-The saved model scored **144/171 (84.21%)** on `data/gestures_test.csv`.
-**Balanced accuracy was 83.60%** (mean recall across gestures), and
-**macro F1 was 84.07%** (mean F1 across gestures). A baseline that always
-predicts `point_right`, one of the two most frequent training gestures,
-scored **27/171 (15.79%)**. The baseline breaks training-count ties in
-alphabetical order.
+The model uses mirrored image-space x/y landmarks, normalized by wrist
+position and palm size, plus the relative thumb-to-index distance. Training
+and live recognition use the same transformation.
 
-| Gesture | Correct / tested |
-| --- | ---: |
-| Fist | 12 / 20 |
-| Open palm | 12 / 16 |
-| Pinch | 23 / 24 |
-| Point down | 18 / 19 |
-| Point left | 17 / 21 |
-| Point right | 24 / 27 |
-| Point up | 15 / 17 |
-| Two fingers | 23 / 27 |
-
-The most frequent mix-ups were fist predicted as pinch (5) and point left
-predicted as point right (3). The evaluator prints the full confusion matrix,
-with actual gestures as rows and predicted gestures as columns. It reports
-counts and accuracy percentages for each gesture and participant/session.
-Each mix-up percentage uses the total test count for the actual gesture.
-The per-gesture table shows training and test counts, recall (the share of
-actual examples correctly labeled), precision (the share of predictions
-of that gesture that were correct), and F1 (the harmonic mean of precision
-and recall).
-
-Both splits contain samples from the same four contributors and recording
-sessions. The score applies to held-out samples from those sessions.
-Evaluation on a new volunteer is a separate live test.
+The bundled model scores **161/171 (94.15%)** on the existing team test CSV.
+Those rows were held out, but share recording sessions with team training
+rows. The score measures performance on those sessions.
 
 ## Preserved earlier work
 

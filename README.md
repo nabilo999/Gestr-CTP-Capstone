@@ -23,11 +23,16 @@ format. Suliman's earlier demo, dataset, and classifier are preserved under
 [Gesture_Training/old-gesture-demo/](Gesture_Training/old-gesture-demo/). The Electron UI described below is a separate
 app that runs the trained model for live recognition.
 
-## Windows desktop app
+## Desktop app
 
-Extract the GESTR Windows x64 ZIP and open **GESTR.exe**. Keep the files together
-in the extracted folder. The ZIP includes the camera runtime and the trained
-model. It can run offline and needs no separate installation of Python or Node.
+Download the ZIP for your platform and extract it. Each ZIP bundles the
+camera runtime and classifier and can run offline.
+
+| Platform | Open after extracting |
+| --- | --- |
+| Windows x64 | **GESTR.exe** |
+| macOS Apple Silicon | **GESTR.app**. Allow Camera and Accessibility access in System Settings. The app is ad-hoc signed and has no Apple notarization. |
+| Linux x64 | **gestr** from an X11 desktop session. The system needs X11, XTest, and the standard Electron desktop libraries. |
 
 1. Open **Mappings** to assign keys to any of the eight gestures. Changes save
    automatically. For example, set **Open Palm** to **W**.
@@ -36,11 +41,11 @@ model. It can run offline and needs no separate installation of Python or Node.
 3. Click **Enable Keyboard Control** and focus your game. Hold the pose to hold
    the mapped key. Taking your hand out of view releases the key.
 4. Use **Ctrl+Shift+F12** to pause from any window, or **Stop Camera** in GESTR
-   to turn off the webcam. Leave the game and GESTR at the same Windows privilege level.
+   to turn off the webcam. On Windows, leave the game and GESTR at the same privilege level.
 
 ### Run or build from source
 
-Use Windows x64 with Node.js 22.12 or newer and Python 3.12. Run these commands from the repository root.
+Use Node.js 22.12 or newer and Python 3.12. Run these commands from the repository root on Windows.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -49,10 +54,15 @@ npm ci
 npm start
 ```
 
-Use `npm run dev` for live UI updates. Use `npm run dist` to build the bundled
-runtime and ZIP under `release/`, or `npm run package` to build only the unpacked
-Windows app. The live recognizer uses the same mirrored landmark features as the
-collector and the classifier from [Gesture_Training](Gesture_Training/README.md).
+On macOS and Linux, create the environment with `python3.12 -m venv .venv`,
+then install the requirements with `.venv/bin/python -m pip install -r requirements-desktop.txt`
+before running `npm ci` and `npm start`.
+
+Use `npm run dev` for live UI updates. On each platform, `npm run dist` builds
+its ZIP under `release/`, while `npm run package` builds the unpacked app.
+The **Desktop packages** GitHub Actions workflow builds all three ZIPs.
+See [Gesture_Training](Gesture_Training/README.md) for the classifier and
+[the HaGRIDv2 notice](data/HaGRIDv2-NOTICE.md) for dataset attribution.
 
 Run `npm test` for the desktop and recognition tests. In an interactive Windows
 session, set `GESTR_TEST_HARDWARE=1` to also exercise the webcam and native Windows

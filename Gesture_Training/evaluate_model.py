@@ -5,7 +5,7 @@ from collections import Counter
 from joblib import load
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
-from train_model import DATA_DIR, MODEL_PATH, load_samples
+from train_model import DATA_DIR, MODEL_PATH, TRAIN_SAMPLES, load_samples
 
 
 def format_rate(count, total):
@@ -15,7 +15,7 @@ def format_rate(count, total):
 
 
 def main():
-    _, training_labels, training_sessions = load_samples(DATA_DIR / "gestures_train.csv")
+    _, training_labels, training_sessions = load_samples(TRAIN_SAMPLES)
     features, actual, sessions = load_samples(DATA_DIR / "gestures_test.csv")
     model = load(MODEL_PATH)
     predicted = model.predict(features)

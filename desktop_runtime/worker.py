@@ -9,11 +9,13 @@ import threading
 import time
 from pathlib import Path
 
+from gesture_features import FEATURE_COUNT, normalized_features
+
 LABELS = {
     "open_palm", "fist", "pinch", "point_up", "point_down",
     "point_left", "point_right", "two_fingers",
 }
-FEATURES = [f"lm_{index:02d}_{axis}" for index in range(21) for axis in "xyz"]
+
 
 
 def emit(message_type, **fields):
@@ -24,7 +26,7 @@ def load_classifier(asset_dir):
     from joblib import load
 
     model = load(asset_dir / "gesture_model.joblib")
-    if model.n_features_in_ != len(FEATURES) or set(model.classes_) != LABELS:
+    if model.n_features_in_ != FEATURE_COUNT or set(model.classes_) != LABELS:
         raise RuntimeError("The gesture model does not match the eight-gesture app.")
     return model
 
@@ -33,7 +35,11 @@ def evaluate(asset_dir, samples):
     model = load_classifier(asset_dir)
     with samples.open(newline="", encoding="utf-8") as source:
         rows = list(csv.DictReader(source))
-    predictions = model.predict([[float(row[field]) for field in FEATURES] for row in rows])
+    landmarks = [
+        [(float(row[f"lm_{i:02d}_x"]), float(row[f"lm_{i:02d}_y"])) for i in range(21)]
+        for row in rows
+    ]
+    predictions = model.predict([normalized_features(hand) for hand in landmarks])
     emit("evaluation", tested=len(rows), correct=sum(
         int(prediction == row["gesture"]) for prediction, row in zip(predictions, rows)
     ), labels=sorted(str(label) for label in model.classes_))
@@ -64,13 +70,16 @@ def recognize(asset_dir, landmarker):
 
     with vision.HandLandmarker.create_from_options(options) as detector:
         # DirectShow avoids slow Media Foundation startup on some integrated webcams.
-        camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-        if not camera.isOpened():
-            camera.release()
-            camera = cv2.VideoCapture(0, cv2.CAP_MSMF)
+        if sys.platform == "win32":
+            camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+            if not camera.isOpened():
+                camera.release()
+                camera = cv2.VideoCapture(0, cv2.CAP_MSMF)
+        else:
+            camera = cv2.VideoCapture(0)
         try:
             if not camera.isOpened():
-                raise RuntimeError("Could not open the default webcam. Check Windows camera access or close other camera apps.")
+                raise RuntimeError("Could not open the default webcam. Check camera access or close other camera apps.")
 
             last_timestamp = -1
             next_preview = 0
@@ -87,7 +96,7 @@ def recognize(asset_dir, landmarker):
 
                 label = None
                 if hands:
-                    features = [coordinate for point in hands[0] for coordinate in (point.x, point.y, point.z)]
+                    features = normalized_features([(point.x, point.y) for point in hands[0]])
                     label = str(model.predict([features])[0])
 
                 preview = {}
@@ -118,9 +127,9 @@ def main():
 
             run(emit)
         elif args.mode == "release":
-            from keyboard_output import WindowsKeyboard
+            from keyboard_output import create_keyboard
 
-            keyboard = WindowsKeyboard()
+            keyboard = create_keyboard()
             errors = []
             for key in args.key:
                 try:

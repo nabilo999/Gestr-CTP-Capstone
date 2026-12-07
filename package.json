@@ -14,8 +14,8 @@
     "start": "npm run build && node scripts/launch.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
-    "package": "npm run build && node scripts/build-runtime.mjs && electron-builder --win --x64 --dir",
-    "dist": "npm run build && node scripts/build-runtime.mjs && electron-builder --win zip --x64",
+    "package": "npm run build && node scripts/build-runtime.mjs && electron-builder --dir --publish never",
+    "dist": "npm run build && node scripts/build-runtime.mjs && electron-builder --publish never",
     "test": "npm run build && playwright test"
   },
   "dependencies": {
@@ -44,15 +44,34 @@
     "win": {
       "target": "zip",
       "icon": "build/icon.ico",
-      "signExecutable": false
+      "signExecutable": false,
+      "artifactName": "GESTR-${version}-Windows-${arch}.${ext}"
     },
-    "artifactName": "GESTR-${version}-Windows-${arch}.${ext}",
     "npmRebuild": false,
     "extraResources": [
       {
         "from": "release/runtime/gesture-worker",
         "to": "gesture-runtime"
+      },
+      {
+        "from": "data/HaGRIDv2-NOTICE.md",
+        "to": "HaGRIDv2-NOTICE.md"
       }
-    ]
+    ],
+    "mac": {
+      "target": "zip",
+      "artifactName": "GESTR-${version}-macOS-${arch}.${ext}",
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "notarize": false,
+      "extendInfo": {
+        "NSCameraUsageDescription": "GESTR uses the camera to recognize hand gestures."
+      }
+    },
+    "linux": {
+      "target": "zip",
+      "artifactName": "GESTR-${version}-Linux-${arch}.${ext}",
+      "category": "Utility"
+    }
   }
 }

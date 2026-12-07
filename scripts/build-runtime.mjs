@@ -4,13 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const python = path.join(root, '.venv', 'Scripts', 'python.exe');
+const python = path.join(root, '.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
 const output = path.join(root, 'release', 'runtime');
 const worker = path.join(output, 'gesture-worker');
 const assets = path.join(worker, 'assets');
 
-if (process.platform !== 'win32' || !existsSync(python)) {
-  console.error('Building the gesture runtime requires Windows and the Python 3.12 environment documented in README.md.');
+if (!existsSync(python)) {
+  console.error('Set up the Python 3.12 environment documented in README.md before building.');
   process.exit(1);
 }
 
