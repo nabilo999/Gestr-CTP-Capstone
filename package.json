@@ -60,6 +60,7 @@
     ],
     "mac": {
       "target": "zip",
+      "icon": "build/icon-macos.png",
       "artifactName": "GESTR-${version}-macOS-${arch}.${ext}",
       "category": "public.app-category.utilities",
       "identity": "-",
