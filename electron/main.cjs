@@ -1,13 +1,38 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, screen } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, screen, systemPreferences } = require('electron');
 const path = require('node:path');
 const { createRecognition } = require('./recognition.cjs');
 
 let window;
 let recognition;
 let quitting = false;
+let cameraPermissionRequest;
 
 function send(channel, value) {
   if (window && !window.isDestroyed()) window.webContents.send(channel, value);
+}
+
+async function startCamera() {
+  if (process.platform === 'darwin') {
+    if (cameraPermissionRequest) return;
+    try {
+      let granted = systemPreferences.getMediaAccessStatus('camera') === 'granted';
+      if (!granted) {
+        cameraPermissionRequest = systemPreferences.askForMediaAccess('camera');
+        granted = await cameraPermissionRequest;
+      }
+      if (quitting || !window || window.isDestroyed()) return;
+      if (!granted) {
+        recognition.stopCamera('Allow GESTR under System Settings → Privacy & Security → Camera, then quit and reopen GESTR.');
+        return;
+      }
+    } catch {
+      if (!quitting) recognition.stopCamera('Could not request camera access. Check System Settings → Privacy & Security → Camera.');
+      return;
+    } finally {
+      cameraPermissionRequest = undefined;
+    }
+  }
+  recognition.startCamera();
 }
 
 function createWindow() {
@@ -64,7 +89,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     const handlers = {
       'get-state': () => recognition.getState(),
-      'start-camera': () => recognition.startCamera(),
+      'start-camera': startCamera,
       'stop-camera': () => recognition.stopCamera(),
       'enable-keyboard': () => recognition.enableKeyboard(),
       'pause-keyboard': () => recognition.pauseKeyboard(),

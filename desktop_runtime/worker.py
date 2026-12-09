@@ -75,10 +75,24 @@ def recognize(asset_dir, landmarker):
             if not camera.isOpened():
                 camera.release()
                 camera = cv2.VideoCapture(0, cv2.CAP_MSMF)
+        elif sys.platform == "darwin":
+            camera = cv2.VideoCapture()
+            for index in range(3):
+                if stopped.is_set():
+                    break
+                if camera.open(index, cv2.CAP_AVFOUNDATION):
+                    break
         else:
             camera = cv2.VideoCapture(0)
         try:
+            if stopped.is_set():
+                return
             if not camera.isOpened():
+                if sys.platform == "darwin":
+                    raise RuntimeError(
+                        "Could not open the camera. Test it in Photo Booth, then quit Photo Booth and other "
+                        "camera apps. Check that GESTR is enabled in System Settings → Privacy & Security → Camera."
+                    )
                 raise RuntimeError("Could not open the default webcam. Check camera access or close other camera apps.")
 
             last_timestamp = -1
