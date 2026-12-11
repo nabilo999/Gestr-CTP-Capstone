@@ -4,7 +4,15 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/desktop-packages.yml', 'build/icon-macos.png', 'package.json']
+    paths:
+      - '.github/workflows/desktop-packages.yml'
+      - 'build/**'
+      - 'desktop_runtime/**'
+      - 'electron/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'requirements-desktop.txt'
+      - 'scripts/build-runtime.mjs'
 
 permissions:
   contents: read
@@ -49,6 +57,16 @@ jobs:
           fi
           "$venv_python" -m pip install -r requirements-desktop.txt
       - run: npm run dist
+      - name: Verify macOS camera permission configuration
+        if: runner.os == 'macOS'
+        run: |
+          bundle=release/mac-arm64/GESTR.app
+          description=$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$bundle/Contents/Info.plist")
+          test -n "$description"
+          for executable in "$bundle" "${{ matrix.worker }}"; do
+            codesign -d --xml --entitlements - "$executable" > "$RUNNER_TEMP/gestr-entitlements.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.camera' "$RUNNER_TEMP/gestr-entitlements.plist")" = true
+          done
       - name: Verify the bundled classifier
         shell: bash
         run: |

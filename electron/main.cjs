@@ -1,13 +1,47 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, screen } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, screen, systemPreferences } = require('electron');
 const path = require('node:path');
 const { createRecognition } = require('./recognition.cjs');
 
 let window;
 let recognition;
 let quitting = false;
+let cameraPermissionRequest;
+
+function stopCamera() {
+  if (cameraPermissionRequest) cameraPermissionRequest.cancelled = true;
+  recognition.stopCamera();
+}
 
 function send(channel, value) {
   if (window && !window.isDestroyed()) window.webContents.send(channel, value);
+}
+
+async function startCamera() {
+  if (process.platform === 'darwin') {
+    if (cameraPermissionRequest) return;
+    const request = { cancelled: false };
+    const canContinue = () => !request.cancelled && !quitting && window && !window.isDestroyed();
+    cameraPermissionRequest = request;
+    try {
+      const status = systemPreferences.getMediaAccessStatus('camera');
+      const granted = status === 'granted' || (
+        status === 'not-determined' && await systemPreferences.askForMediaAccess('camera')
+      );
+      if (!canContinue()) return;
+      if (!granted) {
+        recognition.stopCamera(status === 'restricted'
+          ? 'macOS restricts camera access on this device.'
+          : 'Allow GESTR under System Settings → Privacy & Security → Camera, then quit and reopen GESTR.');
+        return;
+      }
+    } catch {
+      if (canContinue()) recognition.stopCamera('Could not request camera access. Check System Settings → Privacy & Security → Camera.');
+      return;
+    } finally {
+      cameraPermissionRequest = undefined;
+    }
+  }
+  recognition.startCamera();
 }
 
 function createWindow() {
@@ -32,7 +66,7 @@ function createWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
-  window.webContents.on('render-process-gone', () => recognition.stopCamera());
+  window.webContents.on('render-process-gone', stopCamera);
   window.once('ready-to-show', () => window.show());
   const devUrl = !app.isPackaged && process.env.GESTR_DEV_URL;
   if (devUrl && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(devUrl)) {
@@ -64,8 +98,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     const handlers = {
       'get-state': () => recognition.getState(),
-      'start-camera': () => recognition.startCamera(),
-      'stop-camera': () => recognition.stopCamera(),
+      'start-camera': startCamera,
+      'stop-camera': stopCamera,
       'enable-keyboard': () => recognition.enableKeyboard(),
       'pause-keyboard': () => recognition.pauseKeyboard(),
       'set-mapping': (gesture, key) => recognition.setMapping(gesture, key),

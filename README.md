@@ -31,7 +31,7 @@ camera runtime and classifier and can run offline.
 | Platform | Open after extracting |
 | --- | --- |
 | Windows x64 | **GESTR.exe** |
-| macOS Apple Silicon | **GESTR.app**. Allow Camera and Accessibility access in System Settings. The app is ad-hoc signed and has no Apple notarization. |
+| macOS Apple Silicon | **GESTR.app**. Click **Start Camera** and allow camera access when macOS prompts. Keyboard control requires Accessibility access in System Settings. The app is ad-hoc signed and has no Apple notarization. |
 | Linux x64 | **gestr** from an X11 desktop session. The system needs X11, XTest, and the standard Electron desktop libraries. |
 
 1. Open **Mappings** to assign keys to any of the eight gestures. Changes save
@@ -42,6 +42,9 @@ camera runtime and classifier and can run offline.
    the mapped key. Taking your hand out of view releases the key.
 4. Use **Ctrl+Shift+F12** to pause from any window, or **Stop Camera** in GESTR
    to turn off the webcam. On Windows, leave the game and GESTR at the same privilege level.
+
+If you previously denied camera access on macOS, enable **GESTR** under
+**System Settings → Privacy & Security → Camera**, then quit and reopen the app.
 
 ### Run or build from source
 

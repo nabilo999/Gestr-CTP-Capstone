@@ -65,6 +65,8 @@
       "category": "public.app-category.utilities",
       "identity": "-",
       "notarize": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
         "NSCameraUsageDescription": "GESTR uses the camera to recognize hand gestures."
       }
