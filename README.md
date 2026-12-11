@@ -3,7 +3,7 @@
 
 **A CTP Capstone Project — Webcam-Based Game Controls**
 
-Gestr is a desktop app concept that uses a webcam to recognize hand gestures and translate them into keyboard inputs chosen by the player. The project explores whether hand gestures can provide a usable alternative way to control games, which gestures are easiest to recognize, and what challenges arise during gameplay.
+Gestr is a desktop app concept that uses a webcam to recognize hand gestures for keyboard, joystick-style, and mouse cursor control. The project explores whether hand gestures can provide a usable alternative way to control games, which gestures are easiest to recognize, and what challenges arise during gameplay.
 
 The goal is to experiment with gesture-based game control and learn how gesture recognition works. Gestr is not intended to replace a keyboard or connect directly to a specific game.
 
@@ -34,12 +34,15 @@ camera runtime and classifier and can run offline.
 | macOS Apple Silicon | **GESTR.app**. Allow Camera and Accessibility access in System Settings. The app is ad-hoc signed and has no Apple notarization. |
 | Linux x64 | **gestr** from an X11 desktop session. The system needs X11, XTest, and the standard Electron desktop libraries. |
 
-1. Open **Mappings** to assign keys to any of the eight gestures. Changes save
-   automatically. For example, set **Open Palm** to **W**.
+1. Open **Mappings** and choose one **Control mode**. GESTR starts in **Gesture to Keyboard**.
+   - **Gesture to Keyboard** lets you assign a key and choose **One Tap** per pose, **Hold**, or **Repeated Taps** while the pose is held. Key assignments and behaviors save automatically.
+   - **Gesture Joystick** uses your fist to hold **W**, **A**, **S**, or **D** based on its position relative to the center of the preview.
+   - **Gesture to Mouse** uses your extended index finger to move the cursor. Make a fist to left-click or show an open palm to right-click. Point again before the next click.
+   - **Gesture to Scroll** scrolls continuously while you point up or down. Relax your hand to stop.
 2. Open **Camera** and click **Start Camera**. Check the preview and the
    recognized gesture.
-3. Click **Enable Keyboard Control** and focus your game. Hold the pose to hold
-   the mapped key. Taking your hand out of view releases the key.
+3. Click the **Enable** control button for the current mode and focus your game.
+   Changing modes pauses output until you enable controls again.
 4. Use **Ctrl+Shift+F12** to pause from any window, or **Stop Camera** in GESTR
    to turn off the webcam. On Windows, leave the game and GESTR at the same privilege level.
 

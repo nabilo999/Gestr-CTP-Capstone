@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('gestr', {
   enableKeyboard: () => ipcRenderer.invoke('gestures:enable-keyboard'),
   pauseKeyboard: () => ipcRenderer.invoke('gestures:pause-keyboard'),
   setMapping: (gesture, key) => ipcRenderer.invoke('gestures:set-mapping', gesture, key),
+  setBehavior: (gesture, behavior) => ipcRenderer.invoke('gestures:set-behavior', gesture, behavior),
+  setMode: (mode) => ipcRenderer.invoke('gestures:set-mode', mode),
   onState: (listener) => subscribe('gestures:state', listener),
   onPreview: (listener) => subscribe('gestures:preview', listener),
 });

@@ -1,4 +1,4 @@
-"""Native keyboard output with a short lease on every held key."""
+"""Native key and pointer output with a short lease on every held key."""
 import ctypes
 import json
 import os
@@ -66,6 +66,27 @@ class WindowsKeyboard:
         if not scan_code or self.send(1, ctypes.byref(event), ctypes.sizeof(event)) != 1:
             raise RuntimeError(f"Windows could not send {key}. Use a foreground app running with the same privileges as GESTR.")
 
+    def click(self, button):
+        flags = (2, 4) if button == "left" else (8, 16)
+        events = (Input * 2)(*(Input(0, InputData(mouse=MouseInput(0, 0, 0, flag, 0, 0))) for flag in flags))
+        sent = self.send(2, events, ctypes.sizeof(Input))
+        if sent == 1:
+            sent += self.send(1, ctypes.byref(events[1]), ctypes.sizeof(Input))
+        if sent != 2:
+            raise RuntimeError("Windows could not complete the mouse click.")
+
+    def move_pointer(self, x, y):
+        flags = 0x8000 | 0x0001  # MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE
+        event = Input(0, InputData(mouse=MouseInput(x, y, 0, flags, 0, 0)))
+        if self.send(1, ctypes.byref(event), ctypes.sizeof(event)) != 1:
+            raise RuntimeError("Windows could not move the cursor.")
+
+    def scroll(self, steps):
+        wheel_delta = (steps * 120) & 0xFFFFFFFF
+        event = Input(0, InputData(mouse=MouseInput(0, 0, wheel_delta, 0x0800, 0, 0)))
+        if self.send(1, ctypes.byref(event), ctypes.sizeof(event)) != 1:
+            raise RuntimeError("Windows could not send the mouse wheel input.")
+
 
 def create_keyboard():
     if sys.platform == "win32":
@@ -113,6 +134,25 @@ def run(emit, keyboard=None):
             if deadline is not None and time.monotonic() >= deadline:
                 emit("expired")
                 return
+
+            if "scroll" in command:
+                steps = command["scroll"]
+                if type(steps) is int and 0 < abs(steps) <= 3 and time.monotonic() - received < 0.15:
+                    keyboard.scroll(steps)
+                continue
+
+            if "click" in command:
+                if command["click"] in ("left", "right") and time.monotonic() - received < 0.15:
+                    keyboard.click(command["click"])
+                continue
+
+            if "cursor" in command:
+                position = command["cursor"]
+                if (isinstance(position, list) and len(position) == 2
+                        and all(type(value) is int and 0 <= value <= 65535 for value in position)
+                        and time.monotonic() - received < 0.15):
+                    keyboard.move_pointer(*position)
+                continue
 
             key = command["key"]
             if key is not None and time.monotonic() - received >= LEASE_SECONDS:

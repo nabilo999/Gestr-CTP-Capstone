@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-test('GESTR starts with eight editable mappings and remembers changes after restart', async () => {
+test('GESTR defaults to keyboard, offers fixed modes, and remembers key mappings and behaviors', async () => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'gestr-desktop-'));
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -28,16 +28,39 @@ test('GESTR starts with eight editable mappings and remembers changes after rest
     await page.screenshot({ path: 'test-results/home.png' });
 
     await tab('Mappings').click();
-    await expect(page.getByRole('combobox')).toHaveCount(8);
+    await expect(page.getByRole('combobox')).toHaveCount(17);
+    const mode = page.getByLabel('Control mode', { exact: true });
+    await expect(mode).toHaveValue('keyboard');
     const openPalm = page.getByLabel('Key for Open Palm', { exact: true });
     await expect(openPalm).toHaveValue('');
     await openPalm.selectOption('W');
     await expect(openPalm).toHaveValue('W');
+    const openPalmBehavior = page.getByLabel('Key behavior for Open Palm', { exact: true });
+    await expect(openPalmBehavior).toHaveValue('hold');
+    await openPalmBehavior.selectOption('tap');
+    await expect(openPalmBehavior).toHaveValue('tap');
     await expect(page.getByLabel('Key for Point Up', { exact: true })).toHaveValue('W');
     await expect(openPalm.locator('option').filter({ hasText: 'Left Click' })).toHaveCount(0);
     await page.screenshot({ path: 'test-results/mappings.png' });
     await tab('Home').click();
-    await expect(page.locator('.mapping-row').filter({ hasText: 'Open Palm' })).toContainText('W');
+    const openPalmSummary = page.locator('.mapping-row').filter({ hasText: 'Open Palm' });
+    await expect(openPalmSummary).toContainText('W');
+    await expect(openPalmSummary).toContainText('One Tap');
+
+    await tab('Mappings').click();
+    await mode.selectOption('joystick');
+    await expect(page.getByRole('combobox')).toHaveCount(1);
+    await expect(page.getByText('Move fist up')).toBeVisible();
+    await mode.selectOption('mouse');
+    await expect(page.getByRole('combobox')).toHaveCount(1);
+    await expect(page.getByText('Move cursor', { exact: true })).toBeVisible();
+    await tab('Home').click();
+    await expect(page.getByRole('button', { name: 'Enable Mouse Control' })).toBeDisabled();
+    await tab('Mappings').click();
+    await mode.selectOption({ label: 'Gesture to Scroll' });
+    await expect(page.getByText('Scroll down', { exact: true })).toBeVisible();
+    await tab('Home').click();
+    await expect(page.getByRole('button', { name: 'Enable Scroll Control' })).toBeDisabled();
 
     await tab('Gesture Settings').click();
     await expect(page.getByRole('slider', { name: 'Confidence Threshold', exact: true })).toBeDisabled();
@@ -60,7 +83,9 @@ test('GESTR starts with eight editable mappings and remembers changes after rest
     app = await launch();
     const reopened = await app.firstWindow();
     await reopened.getByRole('tab', { name: 'Mappings' }).click();
+    await expect(reopened.getByLabel('Control mode')).toHaveValue('keyboard');
     await expect(reopened.getByLabel('Key for Open Palm')).toHaveValue('W');
+    await expect(reopened.getByLabel('Key behavior for Open Palm')).toHaveValue('tap');
     await reopened.getByLabel('Key for Open Palm').selectOption('');
     await expect(reopened.getByLabel('Key for Open Palm')).toHaveValue('');
   } finally {

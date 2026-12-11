@@ -60,7 +60,7 @@ if (!app.requestSingleInstanceLock()) {
       app,
       globalShortcut,
       publish: (state) => send('gestures:state', state),
-      preview: (jpeg) => send('gestures:preview', jpeg),
+      preview: (frame) => send('gestures:preview', frame),
     });
     const handlers = {
       'get-state': () => recognition.getState(),
@@ -69,6 +69,8 @@ if (!app.requestSingleInstanceLock()) {
       'enable-keyboard': () => recognition.enableKeyboard(),
       'pause-keyboard': () => recognition.pauseKeyboard(),
       'set-mapping': (gesture, key) => recognition.setMapping(gesture, key),
+      'set-behavior': (gesture, behavior) => recognition.setBehavior(gesture, behavior),
+      'set-mode': (mode) => recognition.setMode(mode),
     };
     for (const [name, handler] of Object.entries(handlers)) {
       ipcMain.handle('gestures:' + name, (event, ...args) => {

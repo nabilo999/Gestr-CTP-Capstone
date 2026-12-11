@@ -2,51 +2,58 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createInterface } = require('node:readline');
-const { gestures, keys } = require('./gestures.json');
+const { gestures, keys, controlModes, keyBehaviors, joystickKeys } = require('./gestures.json');
 
 const PAUSE_SHORTCUT = 'Control+Shift+F12';
 const FRAME_TIMEOUT = 500;
 const CAMERA_START_TIMEOUT = 35000;
 const INPUT_START_TIMEOUT = 20000;
+const TAP_DURATION = 30;
+const TAP_INTERVAL = 120;
+const SCROLL_INTERVAL = 180;
 const validGestures = new Set(gestures.map(({ id }) => id));
 
-function createGestureHold() {
+function createGestureActivation() {
   let candidate = null;
   let frames = 0;
-  let desired = null;
+  let active = null;
 
   return {
+    get active() { return active; },
+    get settled() { return frames === 2; },
     reset() {
       candidate = null;
       frames = 0;
-      desired = null;
-      return desired;
+      active = null;
     },
-    update(label, mappings) {
-      const key = mappings[label];
-      if (!key) return this.reset();
-
+    update(label) {
       if (candidate !== label) {
         candidate = label;
         frames = 0;
       }
-      frames += 1;
-      if (frames >= 3) desired = key;
-      return desired;
+      if (frames < 2) frames += 1;
+      if (frames === 2) active = candidate;
+      return active;
     },
   };
 }
 
-function readMappings(file) {
+function readSettings(file) {
   let saved = {};
   try {
     saved = JSON.parse(fs.readFileSync(file, 'utf8')) ?? {};
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn('Could not load saved gesture mappings:', error.message);
   }
-  return Object.fromEntries(gestures.map(({ id, defaultKey }) => [
-    id, saved[id] === null || keys.includes(saved[id]) ? saved[id] : defaultKey,
-  ]));
+  const savedMappings = saved.mappings ?? saved;
+  return {
+    mappings: Object.fromEntries(gestures.map(({ id, defaultKey }) => [
+      id, savedMappings[id] === null || keys.includes(savedMappings[id]) ? savedMappings[id] : defaultKey,
+    ])),
+    behaviors: Object.fromEntries(gestures.map(({ id }) => [
+      id, Object.hasOwn(keyBehaviors, saved.behaviors?.[id]) ? saved.behaviors[id] : 'hold',
+    ])),
+  };
 }
 
 function spawnWorker(app, mode, releaseKeys = []) {
@@ -85,19 +92,23 @@ function listen(child, onMessage, onError, onClose) {
   child.on('close', onClose);
 }
 
-function createRecognition({ app, globalShortcut, publish, preview, launch = (mode, releaseKeys) => spawnWorker(app, mode, releaseKeys) }) {
+function createRecognition({ app, globalShortcut, publish, preview, now = () => performance.now(), launch = (mode, releaseKeys) => spawnWorker(app, mode, releaseKeys) }) {
   const file = path.join(app.getPath('userData'), 'gesture-mappings.json');
   const state = {
     camera: 'off', keyboard: 'off', label: null, heldKey: null, error: null, inputClosing: false,
-    mappings: readMappings(file),
+    mode: 'keyboard', ...readSettings(file),
   };
-  const hold = createGestureHold();
+  const activation = createGestureActivation();
   let camera;
   let input;
   let recovery;
   let cameraTimer;
   let inputTimer;
   let shortcutRegistered = false;
+  let tapTimer;
+  let nextTapAt = 0;
+  let nextScrollAt = 0;
+  let mouseClickArmed = true;
 
   function update(values) {
     if (Object.entries(values).every(([key, value]) => state[key] === value)) return;
@@ -105,13 +116,19 @@ function createRecognition({ app, globalShortcut, publish, preview, launch = (mo
     publish(state);
   }
 
-  function sendKey(key) {
+  function inputPipe() {
     if (state.keyboard !== 'on' || !input?.child.stdin.writable) return;
     const { stdin } = input.child;
     if (stdin.writableNeedDrain) {
-      pauseKeyboard('Keyboard control paused because the input worker stopped responding.');
+      pauseKeyboard('Gesture controls paused because the input worker stopped responding.');
       return;
     }
+    return stdin;
+  }
+
+  function sendKey(key) {
+    const stdin = inputPipe();
+    if (!stdin) return;
     if (key !== input.requested) {
       input.requested = key;
       input.sequence += 1;
@@ -120,8 +137,60 @@ function createRecognition({ app, globalShortcut, publish, preview, launch = (mo
     stdin.write(JSON.stringify({ key, sequence: input.sequence }) + '\n');
   }
 
+  function clearTap() {
+    clearTimeout(tapTimer);
+    tapTimer = undefined;
+  }
+
+  function resetOutput() {
+    nextScrollAt = 0;
+    mouseClickArmed = true;
+    activation.reset();
+    clearTap();
+    nextTapAt = 0;
+  }
+
+  function outputKeys(label, mappings, behaviors = {}) {
+    const observed = mappings[label] ? label : null;
+    const previous = activation.active;
+    const active = activation.update(observed);
+    const behavior = behaviors[active] ?? 'hold';
+    if (active !== previous) {
+      nextTapAt = 0;
+      if (tapTimer && active) {
+        clearTap();
+        sendKey(null);
+        if (state.keyboard !== 'on') return;
+      }
+    }
+
+    if (observed && active && behavior === 'hold') {
+      clearTap();
+      sendKey(activation.settled || input.requested ? mappings[active] ?? null : null);
+      return;
+    }
+
+    // End holds immediately on hand loss. A tap gets its full pulse duration.
+    if (tapTimer) return;
+    const timestamp = now();
+    if (observed && observed === active && (behavior === 'repeat' ? timestamp >= nextTapAt : active !== previous)) {
+      if (input.requested) {
+        sendKey(null);
+        if (state.keyboard !== 'on') return;
+      }
+      tapTimer = setTimeout(() => {
+        tapTimer = undefined;
+        sendKey(null);
+      }, TAP_DURATION);
+      nextTapAt = timestamp + TAP_INTERVAL;
+      sendKey(mappings[active]);
+    } else {
+      sendKey(null);
+    }
+  }
+
   function pauseKeyboard(error = state.error) {
-    hold.reset();
+    resetOutput();
     clearTimeout(inputTimer);
     if (shortcutRegistered) {
       globalShortcut.unregister(PAUSE_SHORTCUT);
@@ -189,9 +258,40 @@ function createRecognition({ app, globalShortcut, publish, preview, launch = (mo
       if (message.type !== 'frame' || (message.label !== null && !validGestures.has(message.label))) return;
       clearTimeout(cameraTimer);
       cameraTimer = setTimeout(() => fail('Camera frames stopped. Start the camera to try again.'), FRAME_TIMEOUT);
-      update({ camera: 'live', label: message.label });
-      if (message.jpeg) preview(message.jpeg);
-      if (state.keyboard === 'on') sendKey(hold.update(message.label, state.mappings));
+      const { cursor, joystick } = message;
+      const validCursor = Array.isArray(cursor) && cursor.length === 2 &&
+        cursor.every((value) => Number.isInteger(value) && value >= 0 && value <= 65535);
+      const label = {
+        keyboard: message.label,
+        joystick: joystick === 'fist' || Object.hasOwn(joystickKeys, joystick) ? joystick : null,
+        mouse: validCursor ? 'point_up' : (['fist', 'open_palm'].includes(message.label) ? message.label : null),
+        scroll: ['point_up', 'point_down'].includes(message.label) ? message.label : null,
+      }[state.mode];
+      update({ camera: 'live', label });
+      if (message.jpeg) preview({ jpeg: message.jpeg, tracking: message.tracking });
+      if (state.keyboard !== 'on') return;
+      if (state.mode === 'keyboard') outputKeys(label, state.mappings, state.behaviors);
+      if (state.mode === 'joystick') outputKeys(label, joystickKeys);
+      if (state.mode === 'scroll') {
+        const previous = activation.active;
+        activation.update(label);
+        if (!label) nextScrollAt = 0;
+        const timestamp = now();
+        if (label && activation.settled && (previous !== label || timestamp >= nextScrollAt)) {
+          inputPipe()?.write(JSON.stringify({ scroll: label === 'point_up' ? 1 : -1 }) + '\n');
+          nextScrollAt = timestamp + SCROLL_INTERVAL;
+        }
+      }
+      if (state.mode === 'mouse') {
+        if (validCursor) {
+          mouseClickArmed = true;
+          inputPipe()?.write(JSON.stringify({ cursor }) + '\n');
+        } else if (mouseClickArmed && label) {
+          mouseClickArmed = false;
+          const click = label === 'fist' ? 'left' : 'right';
+          inputPipe()?.write(JSON.stringify({ click }) + '\n');
+        }
+      }
     }, (error) => fail(error.code === 'ENOENT'
       ? 'The gesture runtime is missing. Set up the project runtime or re-extract the GESTR ZIP.'
       : String(error.message ?? error)), () => {
@@ -209,12 +309,12 @@ function createRecognition({ app, globalShortcut, publish, preview, launch = (mo
       update({ error: 'The global pause shortcut is unavailable. Close the app using Ctrl+Shift+F12 and try again.' });
       return;
     }
-    hold.reset();
+    resetOutput();
     update({ keyboard: 'starting', error: null });
     const child = launch('input');
     const output = { child, requested: null, sequence: 0, pending: new Map(), released: false };
     input = output;
-    inputTimer = setTimeout(() => pauseKeyboard('Keyboard control did not start.'), INPUT_START_TIMEOUT);
+    inputTimer = setTimeout(() => pauseKeyboard('Gesture controls did not start.'), INPUT_START_TIMEOUT);
     listen(child, (message) => {
       if (input !== output) return;
       if (message.type === 'ready' && state.keyboard === 'starting') {
@@ -228,12 +328,12 @@ function createRecognition({ app, globalShortcut, publish, preview, launch = (mo
         update({ heldKey: message.key });
       }
       if (message.type === 'released') output.released = true;
-      if (message.type === 'expired') pauseKeyboard('Keyboard control paused because camera updates stopped.');
+      if (message.type === 'expired') pauseKeyboard('Gesture controls paused because camera updates stopped.');
       if (message.type === 'error') pauseKeyboard(message.message);
     }, (error) => pauseKeyboard(String(error.message ?? error)), () => {
       if (input !== output) return;
       input = null;
-      const error = state.keyboard === 'off' ? state.error : 'The keyboard worker closed. Enable keyboard control to try again.';
+      const error = state.keyboard === 'off' ? state.error : 'The input worker closed. Enable gesture controls to try again.';
       const possibleKeys = [...new Set([state.heldKey, ...output.pending.values()].filter(Boolean))];
       if (!output.released && possibleKeys.length) recoverRelease(possibleKeys);
       pauseKeyboard(error);
@@ -246,16 +346,39 @@ function createRecognition({ app, globalShortcut, publish, preview, launch = (mo
       throw new Error('Choose one of the supported gestures and keyboard keys.');
     }
     if (state.mappings[gesture] === key) return;
-    sendKey(hold.reset());
-    const mappings = { ...state.mappings, [gesture]: key };
+    saveMapping(gesture, { mappings: { ...state.mappings, [gesture]: key } });
+  }
+
+  function setBehavior(gesture, behavior) {
+    if (!validGestures.has(gesture) || !Object.hasOwn(keyBehaviors, behavior)) {
+      throw new Error('Choose one of the supported gestures and key behaviors.');
+    }
+    if (state.behaviors[gesture] === behavior) return;
+    saveMapping(gesture, { behaviors: { ...state.behaviors, [gesture]: behavior } });
+  }
+
+  function saveMapping(gesture, change) {
+    const settings = { mappings: state.mappings, behaviors: state.behaviors, ...change };
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file + '.tmp', JSON.stringify(mappings), 'utf8');
+      fs.writeFileSync(file + '.tmp', JSON.stringify(settings), 'utf8');
       fs.renameSync(file + '.tmp', file);
-      update({ mappings });
     } catch {
       update({ error: 'Could not save the mapping. Check that GESTR can write to its settings folder.' });
+      return;
     }
+    if (state.mode === 'keyboard' && (activation.active === gesture || state.label === gesture)) {
+      resetOutput();
+      sendKey(null);
+    }
+    update({ ...change, error: null });
+  }
+
+  function setMode(mode) {
+    if (!Object.hasOwn(controlModes, mode)) throw new Error('Choose a supported gesture control mode.');
+    if (state.mode === mode) return;
+    pauseKeyboard(null);
+    update({ mode, label: null });
   }
 
   async function shutdown() {
@@ -266,7 +389,7 @@ function createRecognition({ app, globalShortcut, publish, preview, launch = (mo
     await recovery;
   }
 
-  return { getState: () => state, startCamera, stopCamera, enableKeyboard, pauseKeyboard, setMapping, shutdown };
+  return { getState: () => state, startCamera, stopCamera, enableKeyboard, pauseKeyboard, setMapping, setBehavior, setMode, shutdown };
 }
 
-module.exports = { createGestureHold, createRecognition };
+module.exports = { createRecognition };

@@ -41,6 +41,23 @@
       "defaultKey": "Space"
     }
   ],
+  "controlModes": {
+    "keyboard": "Gesture to Keyboard",
+    "joystick": "Gesture Joystick",
+    "mouse": "Gesture to Mouse",
+    "scroll": "Gesture to Scroll"
+  },
+  "keyBehaviors": {
+    "tap": "One Tap",
+    "hold": "Hold",
+    "repeat": "Repeated Taps"
+  },
+  "joystickKeys": {
+    "point_up": "W",
+    "point_left": "A",
+    "point_down": "S",
+    "point_right": "D"
+  },
   "keys": [
     "A",
     "B",

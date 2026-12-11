@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 
 from gesture_features import FEATURE_COUNT, normalized_features
+from finger_pointer import FingerPointer, LEFT, TOP, RIGHT, BOTTOM
+from fist_joystick import FistJoystick, palm_center, NEUTRAL_ENTER, NEUTRAL_RETURN
 
 LABELS = {
     "open_palm", "fist", "pinch", "point_up", "point_down",
@@ -45,6 +47,41 @@ def evaluate(asset_dir, samples):
     ), labels=sorted(str(label) for label in model.classes_))
 
 
+def open_camera(cv2, stopped):
+    # DirectShow usually starts faster. Try Media Foundation before moving on
+    # to another device because the backends can enumerate cameras differently.
+    backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if sys.platform == "win32" else (cv2.CAP_ANY,)
+    indices = range(4) if sys.platform == "win32" else range(1)
+    for index in indices:
+        for backend in backends:
+            if stopped.is_set():
+                return None, None
+            camera = cv2.VideoCapture()
+            try:
+                if camera.open(index, backend):
+                    success, frame = camera.read()
+                    if success and frame is not None and frame.size:
+                        selected_camera = camera
+                        camera = None
+                        return selected_camera, frame
+            except cv2.error:
+                # A driver failure on one backend can leave the other usable.
+                pass
+            finally:
+                if camera is not None:
+                    camera.release()
+
+    if stopped.is_set():
+        return None, None
+    if sys.platform == "win32":
+        raise RuntimeError(
+            "GESTR could not get video from a webcam. Test it in the Windows Camera app, "
+            "then close that app and any video calls. In Windows Camera privacy settings, "
+            "turn on Camera access and Let desktop apps access your camera, then try again."
+        )
+    raise RuntimeError("GESTR could not get video from the webcam. Check camera access or close other camera apps.")
+
+
 def recognize(asset_dir, landmarker):
     # Load scikit-learn before the camera libraries. Their Windows DLLs can
     # stall SciPy initialization when loaded in the reverse order.
@@ -67,48 +104,56 @@ def recognize(asset_dir, landmarker):
         running_mode=vision.RunningMode.VIDEO,
         num_hands=1,
     )
+    joystick = FistJoystick()
+    pointer = FingerPointer()
 
     with vision.HandLandmarker.create_from_options(options) as detector:
-        # DirectShow avoids slow Media Foundation startup on some integrated webcams.
-        if sys.platform == "win32":
-            camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-            if not camera.isOpened():
-                camera.release()
-                camera = cv2.VideoCapture(0, cv2.CAP_MSMF)
-        else:
-            camera = cv2.VideoCapture(0)
+        camera, first_frame = open_camera(cv2, stopped)
+        if camera is None:
+            return
         try:
-            if not camera.isOpened():
-                raise RuntimeError("Could not open the default webcam. Check camera access or close other camera apps.")
-
             last_timestamp = -1
             next_preview = 0
             while not stopped.is_set():
-                success, frame = camera.read()
-                if not success:
-                    raise RuntimeError("Could not read from the webcam. Check its connection and try again.")
+                if first_frame is not None:
+                    frame, first_frame = first_frame, None
+                else:
+                    success, frame = camera.read()
+                    if not success:
+                        raise RuntimeError("Could not read from the webcam. Check its connection and try again.")
                 frame = cv2.flip(frame, 1)
                 image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 now = time.monotonic()
                 timestamp = max(int(now * 1000), last_timestamp + 1)
                 last_timestamp = timestamp
                 hands = detector.detect_for_video(image, timestamp).hand_landmarks
+                hand = hands[0] if hands else None
+                height, width = frame.shape[:2]
 
                 label = None
-                if hands:
-                    features = normalized_features([(point.x, point.y) for point in hands[0]])
+                if hand is not None:
+                    features = normalized_features([(point.x, point.y) for point in hand])
                     label = str(model.predict([features])[0])
+
+                direction = joystick.update(label, hand)
+                cursor = pointer.update(hand, width / height)
 
                 preview = {}
                 if now >= next_preview:
                     next_preview = now + 1 / 12
-                    height, width = frame.shape[:2]
                     if width > 640:
                         frame = cv2.resize(frame, (640, round(height * 640 / width)), interpolation=cv2.INTER_AREA)
                     encoded, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
                     if encoded:
                         preview["jpeg"] = base64.b64encode(jpeg).decode("ascii")
-                emit("frame", label=label, **preview)
+                        preview["tracking"] = {
+                            "width": frame.shape[1], "height": frame.shape[0],
+                            "points": [(p.x, p.y) for p in hand] if hand else [],
+                            "mouseBounds": [LEFT, TOP, RIGHT, BOTTOM],
+                            "palm": palm_center(hand) if joystick.active else None,
+                            "neutral": NEUTRAL_RETURN if joystick.direction else NEUTRAL_ENTER,
+                        }
+                emit("frame", label=label, joystick=direction, cursor=cursor, **preview)
         finally:
             camera.release()
 

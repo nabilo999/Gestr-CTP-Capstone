@@ -5,7 +5,7 @@ import CameraPreview from '../components/CameraPreview.jsx';
 
 export default function Camera({ status, frame, run }) {
   return <div className="camera-page">
-    <PageBanner title="Camera" subtitle="Check your pose before enabling keyboard control." icon={CameraIcon} />
+    <PageBanner title="Camera" subtitle="Check your pose before enabling gesture controls." icon={CameraIcon} />
     <div className="camera-columns">
       <CameraPreview status={status} frame={frame} run={run} />
       <Panel title="Camera Settings" icon={Settings} className="disabled-settings">

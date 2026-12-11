@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -21,17 +21,6 @@ function fakeProcess() {
   });
   return child;
 }
-
-test('hold begins on the third frame, switches without re-pressing shared keys, and resets on hand loss', () => {
-  const hold = runtime.createGestureHold();
-  const map = { open_palm: 'W', point_up: 'W', point_down: 'S', fist: null };
-  expect([1, 2, 3, 4].map(() => hold.update('open_palm', map))).toEqual([null, null, 'W', 'W']);
-  expect([1, 2, 3].map(() => hold.update('point_up', map))).toEqual(['W', 'W', 'W']);
-  expect([1, 2, 3].map(() => hold.update('point_down', map))).toEqual(['W', 'W', 'S']);
-  expect(hold.update(null, map)).toBeNull();
-  expect(hold.update('point_down', map)).toBeNull();
-  expect(hold.update('fist', map)).toBeNull();
-});
 
 test('recognition controller gates keyboard output and closes it on pause, stop, frame timeout, and capture failure', async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'gestr-test-'));
@@ -62,7 +51,13 @@ test('recognition controller gates keyboard output and closes it on pause, stop,
     session.setMapping('open_palm', 'W');
     enable();
     frame(); frame(); frame(); frame(null);
-    expect(children.input.messages.map(({ key }) => key)).toEqual([null, null, 'W', null]);
+    expect(children.input.messages.map(({ key }) => key)).toEqual([null, 'W', 'W', null]);
+    const holdSequence = children.input.messages.at(-2).sequence;
+    frame(); frame();
+    expect(children.input.messages.at(-1).sequence).toBeGreaterThan(holdSequence);
+    const sharedSequence = children.input.messages.at(-1).sequence;
+    frame('point_up'); frame('point_up');
+    expect(children.input.messages.at(-1)).toEqual({ key: 'W', sequence: sharedSequence });
 
     frame(); frame(); frame();
     session.setMapping('open_palm', 'D');
@@ -103,6 +98,93 @@ test('recognition controller gates keyboard output and closes it on pause, stop,
     expect(state().camera).toBe('off');
     expect(children.input.stdin.writableEnded).toBe(true);
     expect(published.some(({ heldKey }) => heldKey === 'D')).toBe(true);
+  } finally {
+    await session.shutdown();
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test('key behaviors and fixed modes route only their own output', async () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'gestr-modes-'));
+  writeFileSync(path.join(directory, 'gesture-mappings.json'), JSON.stringify({ open_palm: 'Q', fist: null }));
+  const children = {};
+  let clock = 0;
+  const session = runtime.createRecognition({
+    app: { getPath: () => directory }, globalShortcut: { register: () => true, unregister: () => {} },
+    publish: () => {}, preview: () => {}, now: () => clock,
+    launch: (mode) => (children[mode] = fakeProcess()),
+  });
+  const frame = (label, joystick = null, cursor = null) => children.recognize.report({ type: 'frame', label, joystick, cursor });
+  const pose = (label, joystick, cursor) => { frame(label, joystick, cursor); frame(label, joystick, cursor); };
+  const pressed = () => children.input.messages.filter(({ key }) => key).map(({ key }) => key);
+  const enable = () => {
+    session.enableKeyboard();
+    children.input.report({ type: 'ready' });
+  };
+  try {
+    expect(session.getState()).toMatchObject({ mode: 'keyboard', mappings: { open_palm: 'Q', fist: null }, behaviors: { open_palm: 'hold' } });
+    session.setBehavior('open_palm', 'tap');
+    session.setMapping('point_up', 'Q');
+    session.setBehavior('point_up', 'tap');
+    session.setBehavior('two_fingers', 'repeat');
+    session.startCamera();
+    frame(null);
+    enable();
+    pose('open_palm');
+    expect(pressed()).toEqual(['Q']);
+    await expect.poll(() => children.input.messages.at(-1).key).toBeNull();
+    clock += 1000;
+    frame(null); pose('open_palm');
+    expect(pressed()).toEqual(['Q']);
+    pose(null); pose('open_palm');
+    expect(pressed()).toEqual(['Q', 'Q']);
+    pose('point_up');
+    expect(pressed()).toEqual(['Q', 'Q', 'Q']);
+
+    pose('two_fingers');
+    await expect.poll(() => children.input.messages.at(-1).key).toBeNull();
+    clock += 119;
+    frame('two_fingers');
+    expect(pressed()).toEqual(['Q', 'Q', 'Q', 'Space']);
+    clock += 1;
+    frame('two_fingers');
+    expect(pressed()).toEqual(['Q', 'Q', 'Q', 'Space', 'Space']);
+    const keyboardInput = children.input;
+    session.setMode('joystick');
+    expect(keyboardInput.stdin.writableEnded).toBe(true);
+    expect(session.getState()).toMatchObject({ mode: 'joystick', keyboard: 'off', camera: 'live' });
+    await expect.poll(() => session.getState().inputClosing).toBe(false);
+    enable();
+    pose('open_palm', 'point_up', [500, 500]);
+    expect(children.input.messages.at(-1).key).toBe('W');
+    frame('fist', 'fist');
+    expect(children.input.messages.at(-1).key).toBeNull();
+
+    session.setMode('mouse');
+    await expect.poll(() => session.getState().inputClosing).toBe(false);
+    enable();
+    pose('open_palm', 'point_up', [500, 40000]);
+    frame('point_up', 'point_up', [500, 70000]);
+    frame('point_up');
+    expect(children.input.messages).toEqual([{ cursor: [500, 40000] }, { cursor: [500, 40000] }]);
+    pose('fist');
+    frame(null);
+    frame('fist');
+    pose('point_up', null, [800, 600]);
+    pose('open_palm');
+    expect(children.input.messages.filter(command => command.click)).toEqual([{ click: 'left' }, { click: 'right' }]);
+    session.setMode('scroll');
+    await expect.poll(() => session.getState().inputClosing).toBe(false);
+    enable();
+    pose('point_up');
+    frame('point_up');
+    clock += 200;
+    frame('point_up');
+    pose('point_down');
+    clock += 200;
+    frame(null);
+    pose('fist');
+    expect(children.input.messages).toEqual([{ scroll: 1 }, { scroll: 1 }, { scroll: -1 }]);
   } finally {
     await session.shutdown();
     rmSync(directory, { force: true, recursive: true });

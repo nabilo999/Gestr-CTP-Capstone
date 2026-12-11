@@ -4,7 +4,7 @@ import Home from './pages/Home.jsx';
 import Mappings from './pages/Mappings.jsx';
 import GestureSettings from './pages/GestureSettings.jsx';
 import Camera from './pages/Camera.jsx';
-import { initialMappings } from './data.js';
+import { initialBehaviors, initialMappings } from './data.js';
 
 const tabs = [
   { name: 'Home', icon: HomeIcon }, { name: 'Mappings', icon: Keyboard },
@@ -13,6 +13,7 @@ const tabs = [
 
 const initialState = {
   camera: 'off', keyboard: 'off', label: null, heldKey: null, mappings: initialMappings,
+  mode: 'keyboard', behaviors: initialBehaviors,
 };
 
 export default function App() {
@@ -39,7 +40,7 @@ export default function App() {
   function run(action, ...args) {
     setError(null);
     if (!bridge) {
-      setError('Open GESTR in the desktop app to use the camera and keyboard controls.');
+      setError('Open GESTR in the desktop app to use the camera and gesture controls.');
       return;
     }
     bridge[action](...args).catch((problem) => setError(problem.message));
@@ -69,7 +70,7 @@ export default function App() {
     <main className="workspace" id="page-content" role="tabpanel" aria-labelledby={'tab-' + tabs.findIndex((item) => item.name === tab)}>
       {(error || status.error) && <p className="app-error" role="alert">{error || status.error}</p>}
       {tab === 'Home' && <Home status={status} frame={frame} run={run} />}
-      {tab === 'Mappings' && <Mappings mappings={status.mappings} onChange={(id, key) => run('setMapping', id, key)} />}
+      {tab === 'Mappings' && <Mappings status={status} run={run} />}
       {tab === 'Gesture Settings' && <GestureSettings />}
       {tab === 'Camera' && <Camera status={status} frame={frame} run={run} />}
     </main>

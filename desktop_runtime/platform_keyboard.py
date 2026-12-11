@@ -1,6 +1,18 @@
-"""Native keystroke backends for macOS and Linux/X11."""
+"""Native input backends for macOS and Linux/X11."""
 import ctypes
 import os
+
+
+class CGPoint(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+class CGSize(ctypes.Structure):
+    _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+
+
+class CGRect(ctypes.Structure):
+    _fields_ = [("origin", CGPoint), ("size", CGSize)]
 
 
 class MacKeyboard:
@@ -36,6 +48,47 @@ class MacKeyboard:
         self.graphics.CGEventSetFlags.restype = None
         self.graphics.CGEventPost.argtypes = (ctypes.c_uint32, ctypes.c_void_p)
         self.graphics.CGEventPost.restype = None
+        self.graphics.CGMainDisplayID.argtypes = ()
+        self.graphics.CGMainDisplayID.restype = ctypes.c_uint32
+        self.graphics.CGDisplayBounds.argtypes = (ctypes.c_uint32,)
+        self.graphics.CGDisplayBounds.restype = CGRect
+        self.graphics.CGEventCreateMouseEvent.argtypes = (ctypes.c_void_p, ctypes.c_uint32, CGPoint, ctypes.c_uint32)
+        self.graphics.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+        self.graphics.CGEventCreate.argtypes = (ctypes.c_void_p,)
+        self.graphics.CGEventCreate.restype = ctypes.c_void_p
+        self.graphics.CGEventGetLocation.argtypes = (ctypes.c_void_p,)
+        self.graphics.CGEventGetLocation.restype = CGPoint
+        self.graphics.CGEventCreateScrollWheelEvent.argtypes = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int32)
+        self.graphics.CGEventCreateScrollWheelEvent.restype = ctypes.c_void_p
+
+    def scroll(self, steps):
+        event = self.graphics.CGEventCreateScrollWheelEvent(None, 1, 1, steps)
+        if not event:
+            raise RuntimeError("macOS could not create a scroll event.")
+        try:
+            self.graphics.CGEventPost(0, event)
+        finally:
+            self.release(event)
+
+    def click(self, button):
+        current = self.graphics.CGEventCreate(None)
+        if not current:
+            raise RuntimeError("macOS could not read the cursor position.")
+        events = []
+        try:
+            position = self.graphics.CGEventGetLocation(current)
+            number = 0 if button == "left" else 1
+            for kind in ((1, 2) if number == 0 else (3, 4)):
+                event = self.graphics.CGEventCreateMouseEvent(None, kind, position, number)
+                if not event:
+                    raise RuntimeError("macOS could not create the mouse click.")
+                events.append(event)
+            for event in events:
+                self.graphics.CGEventPost(0, event)
+        finally:
+            for event in events:
+                self.release(event)
+            self.release(current)
 
     def set_key(self, key, down):
         event = self.graphics.CGEventCreateKeyboardEvent(None, self.CODES[key], down)
@@ -44,6 +97,20 @@ class MacKeyboard:
         try:
             if key in self.MODIFIERS:
                 self.graphics.CGEventSetFlags(event, self.MODIFIERS[key] if down else 0)
+            self.graphics.CGEventPost(0, event)
+        finally:
+            self.release(event)
+
+    def move_pointer(self, x, y):
+        bounds = self.graphics.CGDisplayBounds(self.graphics.CGMainDisplayID())
+        position = CGPoint(
+            bounds.origin.x + round(x * (bounds.size.width - 1) / 65535),
+            bounds.origin.y + round(y * (bounds.size.height - 1) / 65535),
+        )
+        event = self.graphics.CGEventCreateMouseEvent(None, 5, position, 0)  # kCGEventMouseMoved
+        if not event:
+            raise RuntimeError("macOS could not create a mouse move event.")
+        try:
             self.graphics.CGEventPost(0, event)
         finally:
             self.release(event)
@@ -72,8 +139,16 @@ class X11Keyboard:
         self.x11.XKeysymToKeycode.argtypes = (display_pointer, ctypes.c_ulong)
         self.x11.XKeysymToKeycode.restype = ctypes.c_uint8
         self.x11.XSync.argtypes = (display_pointer, ctypes.c_int)
+        self.x11.XDefaultScreen.argtypes = (display_pointer,)
+        self.x11.XDefaultScreen.restype = ctypes.c_int
+        self.x11.XDisplayWidth.argtypes = self.x11.XDisplayHeight.argtypes = (display_pointer, ctypes.c_int)
+        self.x11.XDisplayWidth.restype = self.x11.XDisplayHeight.restype = ctypes.c_int
         self.xtst.XTestFakeKeyEvent.argtypes = (display_pointer, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong)
         self.xtst.XTestFakeKeyEvent.restype = ctypes.c_int
+        self.xtst.XTestFakeButtonEvent.argtypes = (display_pointer, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong)
+        self.xtst.XTestFakeButtonEvent.restype = ctypes.c_int
+        self.xtst.XTestFakeMotionEvent.argtypes = (display_pointer, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong)
+        self.xtst.XTestFakeMotionEvent.restype = ctypes.c_int
         self.display = self.x11.XOpenDisplay(None)
         if not self.display:
             raise RuntimeError("Could not open the Linux X11 display for keyboard output.")
@@ -83,4 +158,28 @@ class X11Keyboard:
         code = self.x11.XKeysymToKeycode(self.display, self.x11.XStringToKeysym(name))
         if not code or not self.xtst.XTestFakeKeyEvent(self.display, code, down, 0):
             raise RuntimeError(f"X11 could not send {key}.")
+        self.x11.XSync(self.display, 0)
+
+    def click(self, button):
+        number = 1 if button == "left" else 3
+        self.tap_button(number)
+
+    def scroll(self, steps):
+        for _ in range(abs(steps)):
+            self.tap_button(4 if steps > 0 else 5)
+
+    def tap_button(self, number):
+        down = self.xtst.XTestFakeButtonEvent(self.display, number, True, 0)
+        up = self.xtst.XTestFakeButtonEvent(self.display, number, False, 0)
+        self.x11.XSync(self.display, 0)
+        if not down or not up:
+            raise RuntimeError("X11 could not complete the mouse click.")
+
+    def move_pointer(self, x, y):
+        screen = self.x11.XDefaultScreen(self.display)
+        width = self.x11.XDisplayWidth(self.display, screen)
+        height = self.x11.XDisplayHeight(self.display, screen)
+        position = (round(x * (width - 1) / 65535), round(y * (height - 1) / 65535))
+        if not self.xtst.XTestFakeMotionEvent(self.display, screen, *position, 0):
+            raise RuntimeError("X11 could not move the cursor.")
         self.x11.XSync(self.display, 0)
