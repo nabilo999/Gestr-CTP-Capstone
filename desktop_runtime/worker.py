@@ -50,8 +50,12 @@ def evaluate(asset_dir, samples):
 def open_camera(cv2, stopped):
     # DirectShow usually starts faster. Try Media Foundation before moving on
     # to another device because the backends can enumerate cameras differently.
-    backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if sys.platform == "win32" else (cv2.CAP_ANY,)
-    indices = range(4) if sys.platform == "win32" else range(1)
+    if sys.platform == "win32":
+        backends, indices = (cv2.CAP_DSHOW, cv2.CAP_MSMF), range(4)
+    elif sys.platform == "darwin":
+        backends, indices = (cv2.CAP_AVFOUNDATION,), range(3)
+    else:
+        backends, indices = (cv2.CAP_ANY,), range(1)
     for index in indices:
         for backend in backends:
             if stopped.is_set():
@@ -78,6 +82,11 @@ def open_camera(cv2, stopped):
             "GESTR could not get video from a webcam. Test it in the Windows Camera app, "
             "then close that app and any video calls. In Windows Camera privacy settings, "
             "turn on Camera access and Let desktop apps access your camera, then try again."
+        )
+    if sys.platform == "darwin":
+        raise RuntimeError(
+            "Could not open the camera. Test it in Photo Booth, then quit Photo Booth and other "
+            "camera apps. Check that GESTR is enabled in System Settings → Privacy & Security → Camera."
         )
     raise RuntimeError("GESTR could not get video from the webcam. Check camera access or close other camera apps.")
 
