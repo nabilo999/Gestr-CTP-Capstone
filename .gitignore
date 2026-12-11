@@ -9,3 +9,15 @@ __pycache__/
 *.py[cod]
 .venv/
 local-prototypes/
+
+# Local PowerPoint presentations and templates
+/PowerPoint/
+*.ppt
+*.pptx
+*.pptm
+*.pps
+*.ppsx
+*.ppsm
+*.pot
+*.potx
+*.potm
