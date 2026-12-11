@@ -4,6 +4,7 @@ import Home from './pages/Home.jsx';
 import Mappings from './pages/Mappings.jsx';
 import GestureSettings from './pages/GestureSettings.jsx';
 import Camera from './pages/Camera.jsx';
+import { Button } from './components/Controls.jsx';
 import { initialBehaviors, initialMappings } from './data.js';
 
 const tabs = [
@@ -69,8 +70,17 @@ export default function App() {
     </nav>
     <main className="workspace" id="page-content" role="tabpanel" aria-labelledby={'tab-' + tabs.findIndex((item) => item.name === tab)}>
       {(error || status.error) && <p className="app-error" role="alert">{error || status.error}</p>}
+      {status.accessibilityRequired && <div className="app-error">
+        <p role="alert">
+          macOS requires Accessibility access for keyboard, joystick, mouse, and scroll control.
+          Open System Settings → Privacy &amp; Security → Accessibility and turn on {status.inputAppName}.
+          If it’s missing, click + and add it. Then return to GESTR and click Enable again.
+          If macOS asks you to quit and reopen the app, do that first.
+        </p>
+        <Button onClick={() => run('openAccessibilitySettings')}>Open Accessibility Settings</Button>
+      </div>}
       {tab === 'Home' && <Home status={status} frame={frame} run={run} />}
-      {tab === 'Mappings' && <Mappings status={status} run={run} />}
+      {tab === 'Mappings' && <Mappings status={status} run={run} openCamera={() => setTab('Camera')} />}
       {tab === 'Gesture Settings' && <GestureSettings />}
       {tab === 'Camera' && <Camera status={status} frame={frame} run={run} />}
     </main>

@@ -12,6 +12,7 @@ from pathlib import Path
 from gesture_features import FEATURE_COUNT, normalized_features
 from finger_pointer import FingerPointer, LEFT, TOP, RIGHT, BOTTOM
 from fist_joystick import FistJoystick, palm_center, NEUTRAL_ENTER, NEUTRAL_RETURN
+from platform_keyboard import AccessibilityPermissionError
 
 LABELS = {
     "open_palm", "fist", "pinch", "point_up", "point_down",
@@ -197,6 +198,9 @@ def main():
         else:
             evaluate(args.assets, args.samples)
     except BrokenPipeError:
+        return 1
+    except AccessibilityPermissionError as error:
+        emit("error", message=str(error), code="accessibility-required")
         return 1
     except Exception as error:
         emit("error", message=str(error))

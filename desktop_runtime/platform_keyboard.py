@@ -3,6 +3,10 @@ import ctypes
 import os
 
 
+class AccessibilityPermissionError(PermissionError):
+    """macOS has not authorized the input worker to post events."""
+
+
 class CGPoint(ctypes.Structure):
     _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
 
@@ -33,10 +37,8 @@ class MacKeyboard:
             "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
         )
         self.graphics.CGPreflightPostEventAccess.restype = ctypes.c_bool
-        self.graphics.CGRequestPostEventAccess.restype = ctypes.c_bool
-        if (not self.graphics.CGPreflightPostEventAccess()
-                and not self.graphics.CGRequestPostEventAccess()):
-            raise RuntimeError("Allow GESTR in macOS Privacy & Security > Accessibility.")
+        if not self.graphics.CGPreflightPostEventAccess():
+            raise AccessibilityPermissionError("The macOS input worker lacks Accessibility access.")
         self.release = ctypes.CDLL(
             "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
         ).CFRelease

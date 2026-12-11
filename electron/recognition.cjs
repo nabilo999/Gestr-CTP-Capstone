@@ -92,11 +92,14 @@ function listen(child, onMessage, onError, onClose) {
   child.on('close', onClose);
 }
 
-function createRecognition({ app, globalShortcut, publish, preview, now = () => performance.now(), launch = (mode, releaseKeys) => spawnWorker(app, mode, releaseKeys) }) {
+function createRecognition({
+  app, globalShortcut, publish, preview, requestInputAccess = () => true, inputAppName = 'GESTR',
+  now = () => performance.now(), launch = (mode, releaseKeys) => spawnWorker(app, mode, releaseKeys),
+}) {
   const file = path.join(app.getPath('userData'), 'gesture-mappings.json');
   const state = {
     camera: 'off', keyboard: 'off', label: null, heldKey: null, error: null, inputClosing: false,
-    mode: 'keyboard', ...readSettings(file),
+    mode: 'keyboard', accessibilityRequired: false, inputAppName, ...readSettings(file),
   };
   const activation = createGestureActivation();
   let camera;
@@ -304,6 +307,11 @@ function createRecognition({ app, globalShortcut, publish, preview, now = () => 
 
   function enableKeyboard() {
     if (state.camera !== 'live' || input || recovery) return;
+    if (!requestInputAccess()) {
+      update({ accessibilityRequired: true, error: null });
+      return;
+    }
+    update({ accessibilityRequired: false });
     shortcutRegistered = globalShortcut.register(PAUSE_SHORTCUT, () => pauseKeyboard());
     if (!shortcutRegistered) {
       update({ error: 'The global pause shortcut is unavailable. Close the app using Ctrl+Shift+F12 and try again.' });
@@ -329,7 +337,11 @@ function createRecognition({ app, globalShortcut, publish, preview, now = () => 
       }
       if (message.type === 'released') output.released = true;
       if (message.type === 'expired') pauseKeyboard('Gesture controls paused because camera updates stopped.');
-      if (message.type === 'error') pauseKeyboard(message.message);
+      if (message.type === 'error') {
+        const needsAccess = message.code === 'accessibility-required';
+        if (needsAccess) update({ accessibilityRequired: true });
+        pauseKeyboard(needsAccess ? null : message.message);
+      }
     }, (error) => pauseKeyboard(String(error.message ?? error)), () => {
       if (input !== output) return;
       input = null;

@@ -109,17 +109,26 @@ test('key behaviors and fixed modes route only their own output', async () => {
   writeFileSync(path.join(directory, 'gesture-mappings.json'), JSON.stringify({ open_palm: 'Q', fist: null }));
   const children = {};
   let clock = 0;
+  let hasInputAccess = true;
   const session = runtime.createRecognition({
     app: { getPath: () => directory }, globalShortcut: { register: () => true, unregister: () => {} },
     publish: () => {}, preview: () => {}, now: () => clock,
+    requestInputAccess: () => hasInputAccess,
     launch: (mode) => (children[mode] = fakeProcess()),
   });
   const frame = (label, joystick = null, cursor = null) => children.recognize.report({ type: 'frame', label, joystick, cursor });
   const pose = (label, joystick, cursor) => { frame(label, joystick, cursor); frame(label, joystick, cursor); };
   const pressed = () => children.input.messages.filter(({ key }) => key).map(({ key }) => key);
   const enable = () => {
+    const previousWorker = children.input;
+    hasInputAccess = false;
+    session.enableKeyboard();
+    expect(session.getState()).toMatchObject({ accessibilityRequired: true, keyboard: 'off', camera: 'live' });
+    expect(children.input).toBe(previousWorker);
+    hasInputAccess = true;
     session.enableKeyboard();
     children.input.report({ type: 'ready' });
+    expect(session.getState()).toMatchObject({ accessibilityRequired: false, keyboard: 'on' });
   };
   try {
     expect(session.getState()).toMatchObject({ mode: 'keyboard', mappings: { open_palm: 'Q', fist: null }, behaviors: { open_palm: 'hold' } });
@@ -185,6 +194,10 @@ test('key behaviors and fixed modes route only their own output', async () => {
     frame(null);
     pose('fist');
     expect(children.input.messages).toEqual([{ scroll: 1 }, { scroll: 1 }, { scroll: -1 }]);
+    children.input.report({ type: 'error', code: 'accessibility-required' });
+    await expect.poll(() => session.getState()).toMatchObject({
+      accessibilityRequired: true, keyboard: 'off', inputClosing: false, error: null,
+    });
   } finally {
     await session.shutdown();
     rmSync(directory, { force: true, recursive: true });
