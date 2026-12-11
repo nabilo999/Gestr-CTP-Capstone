@@ -18,6 +18,7 @@ gesture. Every save writes one
 labeled set of hand coordinates to your own session CSV under `data/raw/`.
 No photos are saved and no gesture classifier runs during collection.
 
+
 See [data/README.md](data/README.md) for team collection instructions and the CSV
 format. Suliman's earlier demo, dataset, and classifier are preserved under
 [Gesture_Training/old-gesture-demo/](Gesture_Training/old-gesture-demo/). The Electron UI described below is a separate
