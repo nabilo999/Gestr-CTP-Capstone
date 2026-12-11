@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('gestr', {
   startCamera: () => ipcRenderer.invoke('gestures:start-camera'),
   stopCamera: () => ipcRenderer.invoke('gestures:stop-camera'),
   enableKeyboard: () => ipcRenderer.invoke('gestures:enable-keyboard'),
+  openAccessibilitySettings: () => ipcRenderer.invoke('gestures:open-accessibility-settings'),
   pauseKeyboard: () => ipcRenderer.invoke('gestures:pause-keyboard'),
   setMapping: (gesture, key) => ipcRenderer.invoke('gestures:set-mapping', gesture, key),
   setBehavior: (gesture, behavior) => ipcRenderer.invoke('gestures:set-behavior', gesture, behavior),

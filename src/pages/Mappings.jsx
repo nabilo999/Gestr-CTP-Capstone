@@ -1,14 +1,18 @@
 import { Panel } from '../components/Panels.jsx';
-import { Select } from '../components/Controls.jsx';
+import { Button, Select } from '../components/Controls.jsx';
 import { FixedMapping, MappingHead, MappingRow } from '../components/Mappings.jsx';
 import { controlModes, gestures } from '../data.js';
 
-export default function Mappings({ status, run }) {
+export default function Mappings({ status, run, openCamera }) {
   const { mode, mappings, behaviors } = status;
   return <Panel title="Gesture Mappings" blue className="mappings-panel">
     <Select label="Control mode" className="mapping-mode" value={mode} onChange={(value) => run('setMode', value)}>
       {Object.entries(controlModes).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
     </Select>
+    {status.inputAppName && <>
+      <p className="mapping-help">Start the camera and enable the selected mode in the Camera tab.</p>
+      <Button onClick={openCamera}>Open Camera</Button>
+    </>}
     {mode === 'keyboard' ? <>
       <p className="mapping-help">Changes save automatically.</p>
       <div className="mapping-columns">

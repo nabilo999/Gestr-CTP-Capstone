@@ -49,6 +49,12 @@ camera runtime and classifier and can run offline.
 If you previously denied camera access on macOS, enable **GESTR** under
 **System Settings → Privacy & Security → Camera**, then quit and reopen the app.
 
+On macOS, enabling keyboard, joystick, mouse, or scroll control requests
+Accessibility access. Use **Open Accessibility Settings** in GESTR if you
+need to grant access. Turn on **GESTR** (or **Electron** when running from
+source) under **System Settings → Privacy & Security → Accessibility**.
+Return to the app and click **Enable** again after granting access.
+
 ### Run or build from source
 
 Use Node.js 22.12 or newer and Python 3.12. Run these commands from the repository root on Windows.

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, screen, systemPreferences } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, screen, shell, systemPreferences } = require('electron');
 const path = require('node:path');
 const { createRecognition } = require('./recognition.cjs');
 
@@ -6,6 +6,7 @@ let window;
 let recognition;
 let quitting = false;
 let cameraPermissionRequest;
+const accessibilitySettings = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
 
 function stopCamera() {
   if (cameraPermissionRequest) cameraPermissionRequest.cancelled = true;
@@ -95,12 +96,18 @@ if (!app.requestSingleInstanceLock()) {
       globalShortcut,
       publish: (state) => send('gestures:state', state),
       preview: (frame) => send('gestures:preview', frame),
+      requestInputAccess: () => process.platform !== 'darwin' || systemPreferences.isTrustedAccessibilityClient(true),
+      inputAppName: process.platform === 'darwin' ? (app.isPackaged ? 'GESTR' : 'Electron') : null,
     });
     const handlers = {
       'get-state': () => recognition.getState(),
       'start-camera': startCamera,
       'stop-camera': stopCamera,
       'enable-keyboard': () => recognition.enableKeyboard(),
+      'open-accessibility-settings': () => {
+        if (process.platform !== 'darwin' || !recognition.getState().accessibilityRequired) return;
+        return shell.openExternal(accessibilitySettings);
+      },
       'pause-keyboard': () => recognition.pauseKeyboard(),
       'set-mapping': (gesture, key) => recognition.setMapping(gesture, key),
       'set-behavior': (gesture, behavior) => recognition.setBehavior(gesture, behavior),

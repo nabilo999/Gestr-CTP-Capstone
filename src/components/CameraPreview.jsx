@@ -71,7 +71,9 @@ export default function CameraPreview({ status, frame, run }) {
         {keyboard === 'off' ? 'Enable' : 'Pause'} {control} Control
       </Button>
     </div>
-    <p className="keyboard-help">{keyboard === 'off' ? `${control} control is off.` : keyboard === 'starting'
-      ? `Starting ${controlName}…` : <>{control} control is on. Press <kbd>Ctrl+Shift+F12</kbd> to pause from any window.</>}</p>
+    <p className="keyboard-help" role={status.inputAppName ? 'status' : undefined}>{status.inputAppName && inputClosing ? 'Finishing the previous control session…' :
+      keyboard === 'starting' ? `Starting ${controlName}…` :
+      keyboard === 'on' ? <>{control} control is on. Press <kbd>Ctrl+Shift+F12</kbd> to pause from any window.</> :
+      !status.inputAppName || live ? `${control} control is off.` : `Start the camera to enable ${controlName}.`}</p>
   </Panel>;
 }
