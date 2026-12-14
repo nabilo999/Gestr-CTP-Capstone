@@ -45,6 +45,14 @@ function readSettings(file) {
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn('Could not load saved gesture mappings:', error.message);
   }
+  return {
+    ...keyboardSettings(saved),
+    mouseBehaviors: Object.fromEntries(['left', 'right'].map(button =>
+      [button, saved.mouseBehaviors?.[button] === 'hold' ? 'hold' : 'click'])),
+  };
+}
+
+function keyboardSettings(saved = {}) {
   const savedMappings = saved.mappings ?? saved;
   return {
     mappings: Object.fromEntries(gestures.map(({ id, defaultKey }) => [
@@ -94,7 +102,8 @@ function listen(child, onMessage, onError, onClose) {
 
 function createRecognition({
   app, globalShortcut, publish, preview, requestInputAccess = () => true, inputAppName = 'GESTR',
-  now = () => performance.now(), launch = (mode, releaseKeys) => spawnWorker(app, mode, releaseKeys),
+  now = () => performance.now(), cursorPosition = () => null,
+  launch = (mode, releaseKeys) => spawnWorker(app, mode, releaseKeys),
 }) {
   const file = path.join(app.getPath('userData'), 'gesture-mappings.json');
   const state = {
@@ -112,6 +121,8 @@ function createRecognition({
   let nextTapAt = 0;
   let nextScrollAt = 0;
   let mouseClickArmed = true;
+  let aim;
+  let drag;
 
   function update(values) {
     if (Object.entries(values).every(([key, value]) => state[key] === value)) return;
@@ -148,9 +159,49 @@ function createRecognition({
   function resetOutput() {
     nextScrollAt = 0;
     mouseClickArmed = true;
+    aim = drag = null;
     activation.reset();
     clearTap();
     nextTapAt = 0;
+  }
+
+  function outputMouse(label, cursor, palm) {
+    const button = label === 'fist' ? 'left' : label === 'open_palm' ? 'right' : null;
+    const tracked = Array.isArray(palm) && palm.length === 2 && palm.every(Number.isFinite);
+    if (drag && (drag.button !== button || !tracked)) {
+      sendKey(null);
+      aim = drag = null;
+    }
+    if (cursor) {
+      mouseClickArmed = true;
+      aim = cursor;
+      inputPipe()?.write(JSON.stringify({ cursor }) + '\n');
+      return;
+    }
+    if (mouseClickArmed && button) {
+      if (state.mouseBehaviors[button] === 'click') {
+        mouseClickArmed = false;
+        inputPipe()?.write(JSON.stringify({ click: button }) + '\n');
+        return;
+      }
+      if (!tracked) return;
+      aim ??= cursorPosition();
+      if (!aim) return;
+      mouseClickArmed = false;
+      drag = { button, label, origin: palm, position: aim, lastSeen: now() };
+    }
+    if (!drag) return;
+    sendKey(button === 'left' ? 'MouseLeft' : 'MouseRight');
+    if (!drag) return; // A blocked input pipe can pause controls.
+    // Anchor the stroke at the last fingertip position, even as the hand closes.
+    const position = palm.map((value, i) => {
+      const target = aim[i] + (value - drag.origin[i]) * 65535;
+      return Math.round(Math.max(0, Math.min(65535, drag.position[i] * 0.55 + target * 0.45)));
+    });
+    if (position.some((value, i) => value !== drag.position[i])) {
+      drag.position = position;
+      inputPipe()?.write(JSON.stringify({ cursor: position }) + '\n');
+    }
   }
 
   function outputKeys(label, mappings, behaviors = {}) {
@@ -264,12 +315,19 @@ function createRecognition({
       const { cursor, joystick } = message;
       const validCursor = Array.isArray(cursor) && cursor.length === 2 &&
         cursor.every((value) => Number.isInteger(value) && value >= 0 && value <= 65535);
-      const label = {
+      let label = {
         keyboard: message.label,
         joystick: joystick === 'fist' || Object.hasOwn(joystickKeys, joystick) ? joystick : null,
         mouse: validCursor ? 'point_up' : (['fist', 'open_palm'].includes(message.label) ? message.label : null),
         scroll: ['point_up', 'point_down'].includes(message.label) ? message.label : null,
       }[state.mode];
+      if (state.mode === 'mouse') {
+        // A curled index finger can briefly satisfy the fingertip detector.
+        if (message.label === 'fist' && state.mouseBehaviors.left === 'hold') label = 'fist';
+        if (drag && label === drag.label) drag.lastSeen = now();
+        // Bridge short classification gaps only while the palm remains tracked.
+        if (drag && !label && message.drag && now() - drag.lastSeen < 100) label = drag.label;
+      }
       update({ camera: 'live', label });
       if (message.jpeg) preview({ jpeg: message.jpeg, tracking: message.tracking });
       if (state.keyboard !== 'on') return;
@@ -285,16 +343,7 @@ function createRecognition({
           nextScrollAt = timestamp + SCROLL_INTERVAL;
         }
       }
-      if (state.mode === 'mouse') {
-        if (validCursor) {
-          mouseClickArmed = true;
-          inputPipe()?.write(JSON.stringify({ cursor }) + '\n');
-        } else if (mouseClickArmed && label) {
-          mouseClickArmed = false;
-          const click = label === 'fist' ? 'left' : 'right';
-          inputPipe()?.write(JSON.stringify({ click }) + '\n');
-        }
-      }
+      if (state.mode === 'mouse') outputMouse(label, label === 'point_up' ? cursor : null, message.drag);
     }, (error) => fail(error.code === 'ENOENT'
       ? 'The gesture runtime is missing. Set up the project runtime or re-extract the GESTR ZIP.'
       : String(error.message ?? error)), () => {
@@ -369,8 +418,20 @@ function createRecognition({
     saveMapping(gesture, { behaviors: { ...state.behaviors, [gesture]: behavior } });
   }
 
+  function setMouseBehavior(button, behavior) {
+    if (!['left', 'right'].includes(button) || !['click', 'hold'].includes(behavior)) {
+      throw new Error('Choose One Click or Hold for a mouse button.');
+    }
+    if (state.mode !== 'mouse' || state.mouseBehaviors[button] === behavior) return;
+    saveMapping(null, { mouseBehaviors: { ...state.mouseBehaviors, [button]: behavior } });
+  }
+
+  function resetMappings() {
+    if (state.mode === 'keyboard') saveMapping(null, keyboardSettings());
+  }
+
   function saveMapping(gesture, change) {
-    const settings = { mappings: state.mappings, behaviors: state.behaviors, ...change };
+    const settings = { mappings: state.mappings, behaviors: state.behaviors, mouseBehaviors: state.mouseBehaviors, ...change };
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file + '.tmp', JSON.stringify(settings), 'utf8');
@@ -379,7 +440,11 @@ function createRecognition({
       update({ error: 'Could not save the mapping. Check that GESTR can write to its settings folder.' });
       return;
     }
-    if (state.mode === 'keyboard' && (activation.active === gesture || state.label === gesture)) {
+    if (change.mouseBehaviors && drag) {
+      drag = null;
+      sendKey(null);
+    }
+    if (state.mode === 'keyboard' && (gesture === null || activation.active === gesture || state.label === gesture)) {
       resetOutput();
       sendKey(null);
     }
@@ -401,7 +466,7 @@ function createRecognition({
     await recovery;
   }
 
-  return { getState: () => state, startCamera, stopCamera, enableKeyboard, pauseKeyboard, setMapping, setBehavior, setMode, shutdown };
+  return { getState: () => state, startCamera, stopCamera, enableKeyboard, pauseKeyboard, setMapping, setBehavior, setMouseBehavior, resetMappings, setMode, shutdown };
 }
 
 module.exports = { createRecognition };

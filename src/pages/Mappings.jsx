@@ -1,11 +1,15 @@
+import { RotateCcw } from 'lucide-react';
 import { Panel } from '../components/Panels.jsx';
 import { Button, Select } from '../components/Controls.jsx';
 import { FixedMapping, MappingHead, MappingRow } from '../components/Mappings.jsx';
-import { controlModes, gestures } from '../data.js';
+import { controlModes, gestures, initialMappings, initialBehaviors } from '../data.js';
 
 export default function Mappings({ status, run, openCamera }) {
   const { mode, mappings, behaviors } = status;
-  return <Panel title="Gesture Mappings" blue className="mappings-panel">
+  const customized = gestures.some(({ id }) => mappings[id] !== initialMappings[id] || behaviors[id] !== initialBehaviors[id]);
+  return <Panel title="Gesture Mappings" blue className="mappings-panel"
+    extra={mode === 'keyboard' && <Button icon={RotateCcw} disabled={!customized}
+      title="Restore all keyboard keys and behaviors" onClick={() => run('resetMappings')}>Reset to Defaults</Button>}>
     <Select label="Control mode" className="mapping-mode" value={mode} onChange={(value) => run('setMode', value)}>
       {Object.entries(controlModes).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
     </Select>
@@ -25,6 +29,7 @@ export default function Mappings({ status, run, openCamera }) {
           </div>
         </div>)}
       </div>
-    </> : <FixedMapping mode={mode} />}
+    </> : <FixedMapping mode={mode} mouseBehaviors={status.mouseBehaviors}
+      onMouseChange={(button, behavior) => run('setMouseBehavior', button, behavior)} />}
   </Panel>;
 }

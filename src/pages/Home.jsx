@@ -12,7 +12,7 @@ export default function Home({ status, frame, run }) {
           {gestures.map((gesture) => <MappingRow key={gesture.id} gesture={gesture}
             mappedKey={status.mappings[gesture.id]} behavior={status.behaviors[gesture.id]} />)}
         </div>
-      </> : <FixedMapping mode={status.mode} />}
+      </> : <FixedMapping mode={status.mode} mouseBehaviors={status.mouseBehaviors} />}
     </Panel>
     <CameraPreview status={status} frame={frame} run={run} />
   </div>;

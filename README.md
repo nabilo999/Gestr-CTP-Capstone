@@ -38,14 +38,29 @@ camera runtime and classifier and can run offline.
 1. Open **Mappings** and choose one **Control mode**. GESTR starts in **Gesture to Keyboard**.
    - **Gesture to Keyboard** lets you assign a key and choose **One Tap** per pose, **Hold**, or **Repeated Taps** while the pose is held. Key assignments and behaviors save automatically.
    - **Gesture Joystick** uses your fist to hold **W**, **A**, **S**, or **D** based on its position relative to the center of the preview.
-   - **Gesture to Mouse** uses your extended index finger to move the cursor. Make a fist to left-click or show an open palm to right-click. Point again before the next click.
+   - **Gesture to Mouse** lets you choose **One Click** (default) or **Hold** separately for the left button (fist) and right button (open palm). Point with your index finger to aim. For drawing, set the left button to Hold, make a fist, and move your fist to draw. Point again to release and aim for the next stroke. Leaving the pose or losing tracking also releases the button.
    - **Gesture to Scroll** scrolls continuously while you point up or down. Relax your hand to stop.
+
+   In keyboard mode, **Reset to Defaults** saves the original bindings immediately.
+   Up, down, left, and right use W, S, A, and D. Two Fingers uses Space.
+   Open Palm, Fist, and Pinch are unassigned. All eight behaviors return to Hold.
 2. Open **Camera** and click **Start Camera**. Check the preview and the
    recognized gesture.
-3. Click the **Enable** control button for the current mode and focus your game.
-   Changing modes pauses output until you enable controls again.
+3. Click **Enable** for the current mode. Minimize GESTR to show a live preview
+   at the top center of the same display, then focus your game. The overlay
+   shows the mode, gesture, and any held keyboard or joystick key. Drag the dots
+   on the right to reposition it until you quit GESTR. Clicks elsewhere on the
+   overlay pass through to the app underneath. Switching apps without minimizing GESTR
+   keeps the preview in the main window.
 4. Use **Ctrl+Shift+F12** to pause from any window, or **Stop Camera** in GESTR
    to turn off the webcam. On Windows, leave the game and GESTR at the same privilege level.
+
+Restoring GESTR hides the overlay and keeps controls active. Pausing controls
+also hides it, but leaves the camera running. Changing modes pauses output
+until you enable controls again. For a demo, use a windowed or borderless game
+on the same display as GESTR. Exclusive fullscreen games may cover the overlay.
+On Linux use an X11 session. The overlay reuses the webcam feed and doesn't
+need screen recording permission.
 
 If you previously denied camera access on macOS, enable **GESTR** under
 **System Settings → Privacy & Security → Camera**, then quit and reopen the app.

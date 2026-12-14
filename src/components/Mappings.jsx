@@ -26,18 +26,28 @@ export function MappingRow({ gesture, mappedKey, behavior, onChange, onBehaviorC
   </div>;
 }
 
-export function FixedMapping({ mode }) {
+export function FixedMapping({ mode, mouseBehaviors, onMouseChange }) {
   if (mode === 'scroll') return <div className="fixed-mapping">
     <p>Hold your index finger pointing up or down to keep scrolling. Relax your hand to stop.</p>
     <dl><div><dt>Point up</dt><dd>Scroll up</dd></div>
       <div><dt>Point down</dt><dd>Scroll down</dd></div></dl>
   </div>;
 
-  if (mode === 'mouse') return <div className="fixed-mapping">
-    <p>Point to aim. After each click, point again to prepare the next click.</p>
+  if (mode === 'mouse') return <div className="fixed-mapping mouse-mapping">
+    <p>Point to aim. To draw, set the left button to Hold, close your fist and move it. Point again to lift the pen.</p>
     <dl><div><dt>Index finger</dt><dd>Move cursor</dd></div>
-      <div><dt>Fist</dt><dd>Left click</dd></div>
-      <div><dt>Open palm</dt><dd>Right click</dd></div></dl>
+      {['left', 'right'].map(button => {
+        const name = button === 'left' ? 'Left button' : 'Right button';
+        return <div key={button}>
+          <dt>{button === 'left' ? 'Fist' : 'Open palm'}<small>{name}</small></dt>
+          <dd>{onMouseChange
+            ? <Select label={name + ' behavior'} value={mouseBehaviors[button]} onChange={value => onMouseChange(button, value)}>
+              <option value="click">One Click</option><option value="hold">Hold</option>
+            </Select>
+            : mouseBehaviors[button] === 'hold' ? 'Hold' : 'One Click'}</dd>
+        </div>;
+      })}</dl>
+    {onMouseChange && <p>Changes save automatically.</p>}
   </div>;
 
   return <div className="fixed-mapping">

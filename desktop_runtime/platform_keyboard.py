@@ -33,6 +33,7 @@ class MacKeyboard:
     MODIFIERS = {"Shift": 1 << 17, "Ctrl": 1 << 18, "Alt": 1 << 19}
 
     def __init__(self):
+        self.dragging = None
         self.graphics = ctypes.CDLL(
             "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
         )
@@ -73,6 +74,13 @@ class MacKeyboard:
             self.release(event)
 
     def click(self, button):
+        self.button_events(button, (True, False))
+
+    def set_button(self, button, down):
+        self.button_events(button, (down,))
+        self.dragging = button if down else None
+
+    def button_events(self, button, states):
         current = self.graphics.CGEventCreate(None)
         if not current:
             raise RuntimeError("macOS could not read the cursor position.")
@@ -80,7 +88,8 @@ class MacKeyboard:
         try:
             position = self.graphics.CGEventGetLocation(current)
             number = 0 if button == "left" else 1
-            for kind in ((1, 2) if number == 0 else (3, 4)):
+            for down in states:
+                kind = (1 if down else 2) + 2 * number
                 event = self.graphics.CGEventCreateMouseEvent(None, kind, position, number)
                 if not event:
                     raise RuntimeError("macOS could not create the mouse click.")
@@ -109,7 +118,9 @@ class MacKeyboard:
             bounds.origin.x + round(x * (bounds.size.width - 1) / 65535),
             bounds.origin.y + round(y * (bounds.size.height - 1) / 65535),
         )
-        event = self.graphics.CGEventCreateMouseEvent(None, 5, position, 0)  # kCGEventMouseMoved
+        # Core Graphics distinguishes mouse moved, left dragged and right dragged.
+        kind, button = {None: (5, 0), "left": (6, 0), "right": (7, 1)}[self.dragging]
+        event = self.graphics.CGEventCreateMouseEvent(None, kind, position, button)
         if not event:
             raise RuntimeError("macOS could not create a mouse move event.")
         try:
@@ -165,6 +176,12 @@ class X11Keyboard:
     def click(self, button):
         number = 1 if button == "left" else 3
         self.tap_button(number)
+
+    def set_button(self, button, down):
+        number = 1 if button == "left" else 3
+        if not self.xtst.XTestFakeButtonEvent(self.display, number, down, 0):
+            raise RuntimeError("X11 could not change the mouse button state.")
+        self.x11.XSync(self.display, 0)
 
     def scroll(self, steps):
         for _ in range(abs(steps)):

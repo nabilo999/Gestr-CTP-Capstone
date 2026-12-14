@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -64,6 +64,10 @@ test('recognition controller gates keyboard output and closes it on pause, stop,
     expect(children.input.messages.at(-1).key).toBeNull();
     frame(); frame(); frame();
     expect(children.input.messages.at(-1).key).toBe('D');
+    session.resetMappings();
+    expect(children.input.messages.at(-1).key).toBeNull();
+    expect(state().mappings.open_palm).toBeNull();
+    expect(JSON.parse(readFileSync(path.join(directory, 'gesture-mappings.json'), 'utf8'))).toMatchObject({ mappings: state().mappings, behaviors: state().behaviors });
     shortcut();
     expect(state().keyboard).toBe('off');
     expect(children.input.stdin.writableEnded).toBe(true);
@@ -82,6 +86,7 @@ test('recognition controller gates keyboard output and closes it on pause, stop,
     await expect.poll(() => state().camera).toBe('error');
     expect(state().keyboard).toBe('off');
     expect(state().error).toContain('frames stopped');
+    session.setMapping('open_palm', 'D');
     session.startCamera();
     frame();
     enable();
@@ -113,6 +118,7 @@ test('key behaviors and fixed modes route only their own output', async () => {
   const session = runtime.createRecognition({
     app: { getPath: () => directory }, globalShortcut: { register: () => true, unregister: () => {} },
     publish: () => {}, preview: () => {}, now: () => clock,
+    cursorPosition: () => [20000, 30000],
     requestInputAccess: () => hasInputAccess,
     launch: (mode) => (children[mode] = fakeProcess()),
   });
@@ -182,6 +188,47 @@ test('key behaviors and fixed modes route only their own output', async () => {
     pose('point_up', null, [800, 600]);
     pose('open_palm');
     expect(children.input.messages.filter(command => command.click)).toEqual([{ click: 'left' }, { click: 'right' }]);
+    expect(() => session.setMouseBehavior('left', 'repeat')).toThrow();
+    session.setMouseBehavior('left', 'hold');
+    const dragFrame = (label, x) => children.recognize.report({ type: 'frame', label, drag: [x, 0.5] });
+    frame('point_up', null, [1000, 2000]);
+    dragFrame('fist', 0.5);
+    const down = children.input.messages.at(-1);
+    expect(down.key).toBe('MouseLeft');
+    dragFrame('fist', 0.6);
+    expect(children.input.messages.at(-2)).toEqual(down);
+    expect(children.input.messages.at(-1)).toEqual({ cursor: [3949, 2000] });
+    clock += 40;
+    dragFrame('pinch', 0.65);
+    expect(children.input.messages.at(-2)).toEqual(down);
+    expect(children.input.messages.at(-1).cursor[0]).toBeGreaterThan(3949);
+    children.recognize.report({ type: 'frame', label: 'fist', drag: [0.7, 0.6], cursor: [1, 2] });
+    expect(children.input.messages.at(-2)).toEqual(down);
+    expect(children.input.messages.at(-1).cursor[1]).toBeGreaterThan(2000);
+    frame('point_up', null, [4000, 5000]);
+    expect(children.input.messages.slice(-2)).toMatchObject([{ key: null }, { cursor: [4000, 5000] }]);
+    session.setMouseBehavior('right', 'hold');
+    dragFrame('open_palm', 0.4);
+    expect(children.input.messages.at(-1).key).toBe('MouseRight');
+    frame(null);
+    expect(children.input.messages.at(-1).key).toBeNull();
+    frame('point_up', null, [4000, 5000]);
+    dragFrame('fist', 0.5);
+    session.pauseKeyboard();
+    await expect.poll(() => session.getState().inputClosing).toBe(false);
+    enable();
+    dragFrame('fist', 0.5);
+    dragFrame('fist', 0.6);
+    expect(children.input.messages).toMatchObject([
+      { key: 'MouseLeft' }, { key: 'MouseLeft' }, { cursor: [22949, 30000] },
+    ]);
+    clock += 120;
+    dragFrame('pinch', 0.61);
+    expect(children.input.messages.at(-1).key).toBeNull();
+    frame('point_up', null, [4000, 5000]);
+    dragFrame('fist', 0.5);
+    session.setMouseBehavior('left', 'click');
+    expect(children.input.messages.at(-1).key).toBeNull();
     session.setMode('scroll');
     await expect.poll(() => session.getState().inputClosing).toBe(false);
     enable();

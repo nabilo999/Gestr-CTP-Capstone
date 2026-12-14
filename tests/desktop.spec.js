@@ -31,6 +31,8 @@ test('GESTR defaults to keyboard, offers fixed modes, and remembers key mappings
     await expect(page.getByRole('combobox')).toHaveCount(17);
     const mode = page.getByLabel('Control mode', { exact: true });
     await expect(mode).toHaveValue('keyboard');
+    const reset = page.getByRole('button', { name: 'Reset to Defaults' });
+    await expect(reset).toBeDisabled();
     const openPalm = page.getByLabel('Key for Open Palm', { exact: true });
     await expect(openPalm).toHaveValue('');
     await openPalm.selectOption('W');
@@ -49,10 +51,16 @@ test('GESTR defaults to keyboard, offers fixed modes, and remembers key mappings
 
     await tab('Mappings').click();
     await mode.selectOption('joystick');
+    await expect(reset).toHaveCount(0);
     await expect(page.getByRole('combobox')).toHaveCount(1);
     await expect(page.getByText('Move fist up')).toBeVisible();
     await mode.selectOption('mouse');
-    await expect(page.getByRole('combobox')).toHaveCount(1);
+    const left = page.getByLabel('Left button behavior');
+    await expect(left.locator('option')).toHaveText(['One Click', 'Hold']);
+    await expect(left).toHaveValue('click');
+    await left.selectOption('hold');
+    await expect(page.getByLabel('Right button behavior')).toHaveValue('click');
+    await page.screenshot({ path: 'test-results/mouse.png' });
     await expect(page.getByText('Move cursor', { exact: true })).toBeVisible();
     await tab('Home').click();
     await expect(page.getByRole('button', { name: 'Enable Mouse Control' })).toBeDisabled();
@@ -86,8 +94,15 @@ test('GESTR defaults to keyboard, offers fixed modes, and remembers key mappings
     await expect(reopened.getByLabel('Control mode')).toHaveValue('keyboard');
     await expect(reopened.getByLabel('Key for Open Palm')).toHaveValue('W');
     await expect(reopened.getByLabel('Key behavior for Open Palm')).toHaveValue('tap');
-    await reopened.getByLabel('Key for Open Palm').selectOption('');
+    await reopened.getByLabel('Key for Point Up').selectOption('A');
+    await reopened.getByRole('button', { name: 'Reset to Defaults' }).click();
     await expect(reopened.getByLabel('Key for Open Palm')).toHaveValue('');
+    await expect(reopened.getByLabel('Key behavior for Open Palm')).toHaveValue('hold');
+    await expect(reopened.getByLabel('Key for Point Up')).toHaveValue('W');
+    await expect(reopened.getByRole('button', { name: 'Reset to Defaults' })).toBeDisabled();
+    await reopened.getByLabel('Control mode').selectOption('mouse');
+    await expect(reopened.getByLabel('Left button behavior')).toHaveValue('hold');
+    await expect(reopened.getByLabel('Right button behavior')).toHaveValue('click');
   } finally {
     if (app) await app.close();
     await rm(profile, { force: true, recursive: true, maxRetries: 3 }).catch(() => {});

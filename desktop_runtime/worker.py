@@ -147,6 +147,7 @@ def recognize(asset_dir, landmarker):
 
                 direction = joystick.update(label, hand)
                 cursor = pointer.update(hand, width / height)
+                palm = palm_center(hand) if hand else None
 
                 preview = {}
                 if now >= next_preview:
@@ -160,10 +161,12 @@ def recognize(asset_dir, landmarker):
                             "width": frame.shape[1], "height": frame.shape[0],
                             "points": [(p.x, p.y) for p in hand] if hand else [],
                             "mouseBounds": [LEFT, TOP, RIGHT, BOTTOM],
-                            "palm": palm_center(hand) if joystick.active else None,
+                            "palm": palm,
+                            "joystickActive": joystick.active,
                             "neutral": NEUTRAL_RETURN if joystick.direction else NEUTRAL_ENTER,
                         }
-                emit("frame", label=label, joystick=direction, cursor=cursor, **preview)
+                drag = [palm[0] / (RIGHT - LEFT), palm[1] / (BOTTOM - TOP)] if palm else None
+                emit("frame", label=label, joystick=direction, cursor=cursor, drag=drag, **preview)
         finally:
             camera.release()
 
@@ -182,13 +185,13 @@ def main():
 
             run(emit)
         elif args.mode == "release":
-            from keyboard_output import create_keyboard
+            from keyboard_output import create_keyboard, set_output
 
             keyboard = create_keyboard()
             errors = []
             for key in args.key:
                 try:
-                    keyboard.set_key(key, False)
+                    set_output(keyboard, key, False)
                 except RuntimeError as error:
                     errors.append(str(error))
             if errors:

@@ -1,9 +1,11 @@
 const { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, screen, shell, systemPreferences } = require('electron');
 const path = require('node:path');
 const { createRecognition } = require('./recognition.cjs');
+const { createOverlay } = require('./overlay.cjs');
 
 let window;
 let recognition;
+let overlay;
 let quitting = false;
 let cameraPermissionRequest;
 const accessibilitySettings = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
@@ -18,6 +20,13 @@ function send(channel, value) {
 }
 
 async function startCamera() {
+  if (process.platform === 'win32') {
+    const status = systemPreferences.getMediaAccessStatus('camera');
+    if (status === 'denied' || status === 'restricted') {
+      recognition.stopCamera('Check Windows Settings → Privacy & security → Camera. Allow camera access for desktop apps, then try again.');
+      return;
+    }
+  }
   if (process.platform === 'darwin') {
     if (cameraPermissionRequest) return;
     const request = { cancelled: false };
@@ -69,11 +78,16 @@ function createWindow() {
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('render-process-gone', stopCamera);
   window.once('ready-to-show', () => window.show());
+  overlay = createOverlay(window, loadUI, recognition.getState);
+  loadUI(window);
+}
+
+function loadUI(target) {
   const devUrl = !app.isPackaged && process.env.GESTR_DEV_URL;
   if (devUrl && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(devUrl)) {
-    window.loadURL(devUrl);
+    target.loadURL(devUrl);
   } else {
-    window.loadFile(path.join(__dirname, '../dist/index.html'));
+    target.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 }
 
@@ -94,8 +108,20 @@ if (!app.requestSingleInstanceLock()) {
     recognition = createRecognition({
       app,
       globalShortcut,
-      publish: (state) => send('gestures:state', state),
-      preview: (frame) => send('gestures:preview', frame),
+      cursorPosition() {
+        const { x, y } = screen.getCursorScreenPoint();
+        const area = screen.getPrimaryDisplay().bounds;
+        const scale = (value, size) => Math.round(65535 * value / Math.max(1, size - 1));
+        if (x < area.x || x >= area.x + area.width || y < area.y || y >= area.y + area.height) return null;
+        return [scale(x - area.x, area.width), scale(y - area.y, area.height)];
+      },
+      publish(state) {
+        send('gestures:state', state);
+        overlay?.sync();
+      },
+      preview(frame) {
+        if (!overlay?.preview(frame) || !frame) send('gestures:preview', frame);
+      },
       requestInputAccess: () => process.platform !== 'darwin' || systemPreferences.isTrustedAccessibilityClient(true),
       inputAppName: process.platform === 'darwin' ? (app.isPackaged ? 'GESTR' : 'Electron') : null,
     });
@@ -111,6 +137,8 @@ if (!app.requestSingleInstanceLock()) {
       'pause-keyboard': () => recognition.pauseKeyboard(),
       'set-mapping': (gesture, key) => recognition.setMapping(gesture, key),
       'set-behavior': (gesture, behavior) => recognition.setBehavior(gesture, behavior),
+      'reset-mappings': () => recognition.resetMappings(),
+      'set-mouse-behavior': (button, behavior) => recognition.setMouseBehavior(button, behavior),
       'set-mode': (mode) => recognition.setMode(mode),
     };
     for (const [name, handler] of Object.entries(handlers)) {

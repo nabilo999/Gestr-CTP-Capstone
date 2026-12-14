@@ -66,6 +66,12 @@ class WindowsKeyboard:
         if not scan_code or self.send(1, ctypes.byref(event), ctypes.sizeof(event)) != 1:
             raise RuntimeError(f"Windows could not send {key}. Use a foreground app running with the same privileges as GESTR.")
 
+    def set_button(self, button, down):
+        flag = (2 if down else 4) if button == "left" else (8 if down else 16)
+        event = Input(0, InputData(mouse=MouseInput(0, 0, 0, flag, 0, 0)))
+        if self.send(1, ctypes.byref(event), ctypes.sizeof(event)) != 1:
+            raise RuntimeError("Windows could not change the mouse button state.")
+
     def click(self, button):
         flags = (2, 4) if button == "left" else (8, 16)
         events = (Input * 2)(*(Input(0, InputData(mouse=MouseInput(0, 0, 0, flag, 0, 0))) for flag in flags))
@@ -114,6 +120,14 @@ def read_commands(commands):
         commands.put((time.monotonic(), None))
 
 
+def set_output(keyboard, key, down):
+    # Mouse holds share the key watchdog, shutdown and crash recovery path.
+    if key in ("MouseLeft", "MouseRight"):
+        keyboard.set_button("left" if key == "MouseLeft" else "right", down)
+    else:
+        keyboard.set_key(key, down)
+
+
 def run(emit, keyboard=None):
     keyboard = keyboard if keyboard is not None else create_keyboard()
     commands = queue.Queue()
@@ -160,10 +174,10 @@ def run(emit, keyboard=None):
                 return
             if key != held:
                 if held is not None:
-                    keyboard.set_key(held, False)
+                    set_output(keyboard, held, False)
                     held = None
                 if key is not None:
-                    keyboard.set_key(key, True)
+                    set_output(keyboard, key, True)
                     held = key
                 emit("held", key=held, sequence=command["sequence"])
             deadline = received + LEASE_SECONDS if held is not None else None
@@ -172,7 +186,7 @@ def run(emit, keyboard=None):
             # A transient foreground change can block keyboard output. Retry the release before exit.
             for attempt in range(6):
                 try:
-                    keyboard.set_key(held, False)
+                    set_output(keyboard, held, False)
                     emit("held", key=None)
                     break
                 except RuntimeError:
