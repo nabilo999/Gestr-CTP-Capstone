@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="137" height="38" viewBox="0 0 137 38">
+  <title>How to Run</title>
+  <rect width="137" height="38" rx="8" fill="#172D50"/>
+  <g transform="translate(15 10) scale(.75)" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></g>
+  <text x="42" y="24" fill="white" font-family="Arial, sans-serif" font-size="15" font-weight="bold">How to Run</text>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="38" viewBox="0 0 180 38">
+  <title>Model Evaluation</title>
+  <rect width="180" height="38" rx="8" fill="#172D50"/>
+  <g transform="translate(15 10) scale(.75)" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></g>
+  <text x="42" y="24" fill="white" font-family="Arial, sans-serif" font-size="15" font-weight="bold">Model Evaluation</text>
+</svg>
